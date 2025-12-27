@@ -1,0 +1,102 @@
+{
+  "erpType": "sage-100",
+  "erpVersion": "2023",
+  "connectorId": "sage-100-2023-default",
+  "name": "Connecteur - Sage 100 2023",
+  "description": "Mapping standard pour Sage 100 2023",
+  "connectionType": "mssql",
+  "connectionFields": {
+    "server": {
+      "type": "string",
+      "label": "Server",
+      "required": true,
+      "placeholder": "localhost"
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "required": true,
+      "placeholder": "SAGE_DB"
+    },
+    "user": {
+      "type": "string",
+      "label": "User",
+      "required": true,
+      "placeholder": "sa"
+    },
+    "password": {
+      "type": "password",
+      "label": "Password",
+      "required": true
+    }
+  },
+  "externalConnectionType": "mssql",
+  "externalDatabase": "FNE_CENTRAL",
+  "table": "F_DOCENTETE",
+  "fields": [
+    "DO_Type",
+    "DO_Date",
+    "DO_Tiers",
+    "DO_Piece",
+    "DO_Domaine"
+  ],
+  "fieldMapping": {
+    "id": "DO_Piece",
+    "reference": "DO_Piece",
+    "clientNcc": "DO_Tiers",
+    "invoiceType": "DO_Domaine",
+    "clientPhone": "CLIENT_Phone",
+    "clientEmail": "CLIENT_Email",
+    "clientCompanyName": "CLIENT_Name"
+  },
+  "itemsMapping": {
+    "table": "F_DOCLIGNE",
+    "relationField": "DO_Piece",
+    "fields": [
+      "DL_Qte",
+      "AR_Ref",
+      "DO_Piece",
+      "DL_Design",
+      "DL_PrixUnitaire"
+    ],
+    "mapping": {
+      "quantity": "DL_Qte",
+      "reference": "AR_Ref",
+      "description": "DL_Design",
+      "amount": "DL_PrixUnitaire"
+    },
+    "transformations": {
+      "amount": "number",
+      "quantity": "positive number",
+      "discount": "number|null"
+    },
+    "defaults": {
+      "taxes": "TVA",
+      "discount": null,
+      "customTaxes": null,
+      "measurementUnit": null
+    }
+  },
+  "transformations": {
+    "id": "number",
+    "clientPhone": "string",
+    "foreignCurrencyRate": "number",
+    "discount": "number|null",
+    "isRne": "boolean"
+  },
+  "defaults": {
+    "establishment": "PHYTOTOP",
+    "commercialMessage": null,
+    "pointOfSale": "Caisse 1",
+    "clientSellerName": null,
+    "foreignCurrency": null,
+    "paymentMethod": "cash",
+    "invoiceType": "sale",
+    "customTaxes": null,
+    "template": "B2C",
+    "discount": null,
+    "footer": null,
+    "isRne": false,
+    "rne": null
+  }
+}

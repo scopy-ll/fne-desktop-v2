@@ -1,0 +1,147 @@
+{
+  "erpType": "odoo",
+  "erpVersion": "15.0",
+  "connectorId": "odoo-15-default",
+  "name": "Odoo 15.0 - Connecteur par défaut",
+  "description": "Mapping standard pour Odoo version 15.0",
+  "connectionType": "xmlrpc",
+  "connectionFields": {
+    "host": {
+      "type": "string",
+      "label": "Host",
+      "required": true,
+      "placeholder": "localhost"
+    },
+    "port": {
+      "type": "number",
+      "label": "Port",
+      "required": true,
+      "default": 8069
+    },
+    "db": {
+      "type": "string",
+      "label": "Database",
+      "required": true,
+      "placeholder": "odoo_db"
+    },
+    "user": {
+      "type": "string",
+      "label": "User",
+      "required": true,
+      "placeholder": "admin"
+    },
+    "password": {
+      "type": "password",
+      "label": "Password",
+      "required": true
+    }
+  },
+  "model": "account.move",
+  "fields": [
+    "id",
+    "name",
+    "move_type",
+    "payment_method_id",
+    "template_id",
+    "is_rne",
+    "rne",
+    "partner_id",
+    "partner_id.vat",
+    "partner_id.name",
+    "partner_id.phone",
+    "partner_id.email",
+    "user_id",
+    "user_id.name",
+    "pos_session_id",
+    "pos_session_id.name",
+    "company_id",
+    "company_id.name",
+    "narration",
+    "footer",
+    "currency_id",
+    "currency_id.name",
+    "currency_rate",
+    "amount_discount",
+    "invoice_line_ids",
+    "state",
+    "date",
+    "create_date"
+  ],
+  "fieldMapping": {
+    "invoiceType": "move_type",
+    "paymentMethod": "payment_method_id",
+    "template": "template_id",
+    "isRne": "is_rne",
+    "rne": "rne",
+    "clientNcc": "partner_id.vat",
+    "clientCompanyName": "partner_id.name",
+    "clientPhone": "partner_id.phone",
+    "clientEmail": "partner_id.email",
+    "clientSellerName": "user_id.name",
+    "pointOfSale": "pos_session_id.name",
+    "establishment": "company_id",
+    "commercialMessage": "narration",
+    "footer": "footer",
+    "foreignCurrency": "currency_id",
+    "foreignCurrencyRate": "currency_rate",
+    "discount": "amount_discount",
+    "reference": "name"
+  },
+  "itemsMapping": {
+    "table": "account.move.line",
+    "relationField": "invoice_line_ids",
+    "fields": [
+      "id",
+      "product_id",
+      "name",
+      "quantity",
+      "price_unit",
+      "discount",
+      "uom_id",
+      "tax_ids"
+    ],
+    "mapping": {
+      "reference": "product_id",
+      "description": "name",
+      "quantity": "quantity",
+      "amount": "price_unit",
+      "discount": "discount",
+      "measurementUnit": "uom_id"
+    },
+    "transformations": {
+      "quantity": "number",
+      "amount": "number",
+      "discount": "number|null"
+    },
+    "taxMapping": {
+      "taxField": "tax_ids",
+      "taxNameMapping": {
+        "TVA": ["TVA", "VAT", "TVA 18%", "TVA 19%", "TVA 20%"],
+        "TVAB": ["TVA Base", "VAT Base", "TVA Base 18%", "TVA Base 19%", "TVA Base 20%"],
+        "TVAC": ["TVA Complémentaire", "VAT Complementary"],
+        "TVAD": ["TVA Déductible", "VAT Deductible"]
+      },
+      "customTaxFields": ["name", "amount"]
+    }
+  },
+  "paymentMapping": {
+    "table": "account.payment",
+    "relationField": "matched_payment_ids"
+  },
+  "transformations": {
+    "invoiceType": "move_type_transform",
+    "clientPhone": "string",
+    "foreignCurrencyRate": "number",
+    "discount": "number|null",
+    "isRne": "boolean"
+  },
+  "defaults": {
+    "customTaxes": null,
+    "clientSellerName": null,
+    "commercialMessage": null,
+    "footer": null,
+    "foreignCurrency": null,
+    "discount": null
+  }
+}
+

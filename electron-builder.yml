@@ -1,0 +1,24 @@
+appId: com.example.nextron
+productName: My Nextron App
+copyright: Copyright © 2018 Yoshihide Shiono
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - from: .
+    filter:
+      - package.json
+      - app
+asarUnpack:
+  - "app/erp/connectors/**"
+  - "**/erp/connectors/**"
+extraResources:
+  - from: main/erp/connectors
+    to: erp/connectors
+    filter:
+      - "*.json"
+publish:
+  provider: github
+  owner: scopy-II
+  repo: fne-desktop-v2
+  releaseType: release
