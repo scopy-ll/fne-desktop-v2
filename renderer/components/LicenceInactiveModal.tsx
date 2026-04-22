@@ -118,50 +118,53 @@ export default function LicenceInactiveModal() {
       fullWidth
       disableEscapeKeyDown
       PaperProps={{
-        sx: { borderRadius: 1 }
+        sx: {
+          borderRadius: 2,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
+        },
       }}
     >
-      <DialogTitle sx={{ textAlign: 'center', pt: 4 }}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <Box
-            sx={{
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              bgcolor: success ? '#dcfce7' : '#e0e7ff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              mb: 2,
-            }}
-          >
-            {success ? (
-              <CheckCircleIcon sx={{ fontSize: 32, color: '#16a34a' }} />
-            ) : (
-              <KeyIcon sx={{ fontSize: 32, color: '#4f46e5' }} />
-            )}
-          </Box>
-          <Typography variant="h5" component="div" fontWeight="bold">
-            Activation de licence
+      <DialogTitle 
+        sx={{ 
+          borderBottom: success ? '1px solid #dcfce7' : '1px solid #e0f2fe', 
+          bgcolor: success ? '#f0fdf4' : '#f0f9ff', 
+          py: 2 
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          {success ? (
+            <CheckCircleIcon sx={{ color: '#16a34a', fontSize: 24 }} />
+          ) : (
+            <KeyIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+          )}
+          <Typography variant="h6" sx={{ fontWeight: 600, color: success ? '#15803d' : '#0369a1' }}>
+            {success ? 'Licence activée' : 'Activation de licence'}
           </Typography>
         </Box>
       </DialogTitle>
       
-      <DialogContent sx={{ px: 4, pb: 4 }}>
-        <Typography variant="body1" align="center" color="text.secondary" sx={{ mb: 3 }}>
-          Veuillez entrer votre clé de licence pour activer l'application.
-        </Typography>
+      <DialogContent sx={{ mt: 2, px: 4, pb: 4 }}>
+        {!success && (
+          <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+            Veuillez entrer votre clé de licence pour activer l'application.
+          </Typography>
+        )}
 
         {error && (
-          <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
+          <Alert severity="error" sx={{ mb: 3, borderRadius: 1.5 }} onClose={() => setError(null)}>
             {error}
           </Alert>
         )}
 
         {success ? (
-          <Alert severity="success" sx={{ mb: 2 }}>
-            Licence activée avec succès !
-          </Alert>
+          <Box sx={{ py: 2, textAlign: 'center' }}>
+            <Typography variant="body1" sx={{ color: '#15803d', fontWeight: 500, mb: 1 }}>
+              Félicitations ! Votre licence a été activée avec succès.
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              L'application est maintenant prête à être utilisée.
+            </Typography>
+          </Box>
         ) : (
           <Box component="form" onSubmit={handleSubmit}>
             <TextField
@@ -171,8 +174,13 @@ export default function LicenceInactiveModal() {
               onChange={(e) => setKey(e.target.value)}
               placeholder="XXXX-XXXX-XXXX-XXXX"
               disabled={loading}
-              sx={{ mb: 3 }}
               autoFocus
+              sx={{ 
+                mb: 3,
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: 1.5,
+                }
+              }}
             />
             <Button
               fullWidth
@@ -180,9 +188,22 @@ export default function LicenceInactiveModal() {
               variant="contained"
               disabled={loading || !key.trim()}
               size="large"
-              sx={{ bgcolor: '#4f46e5', '&:hover': { bgcolor: '#4338ca' } }}
+              sx={{ 
+                bgcolor: '#3b82f6', 
+                color: 'white',
+                fontWeight: 600,
+                borderRadius: 1.5,
+                textTransform: 'none',
+                py: 1.5,
+                '&:hover': { bgcolor: '#2563eb' },
+                boxShadow: 'none',
+                '&.Mui-disabled': {
+                  bgcolor: '#f1f5f9',
+                  color: '#94a3b8'
+                }
+              }}
             >
-              {loading ? <CircularProgress size={24} color="inherit" /> : 'Activer'}
+              {loading ? <CircularProgress size={24} color="inherit" /> : 'Activer la licence'}
             </Button>
           </Box>
         )}

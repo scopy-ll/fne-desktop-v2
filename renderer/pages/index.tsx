@@ -35,6 +35,7 @@ import {
   Inventory as InventoryIcon,
   Verified as VerifiedIcon,
   ErrorOutline as ErrorCircleIcon,
+  Close as CloseIcon,
 } from '@mui/icons-material'
 import { InvoiceItem, User } from '../lib/types'
 import { useToast } from '../components/ToastContext'
@@ -674,12 +675,32 @@ export default function Template3Page() {
             <IconButton
               onClick={resetToAll}
               size="small"
-              sx={{ color: '#3b82f6' }}
+              sx={{ color: '#ef4444' }}
               aria-label="Réinitialiser"
             >
-              <RefreshIcon />
+              <CloseIcon />
             </IconButton>
           ) : null}
+
+          <IconButton
+            onClick={loadDocuments}
+            disabled={loading}
+            size="small"
+            sx={{ 
+              color: '#3b82f6',
+              ml: 1,
+              '&:hover': { bgcolor: 'rgba(59, 130, 246, 0.08)' }
+            }}
+            aria-label="Rafraîchir"
+          >
+            <RefreshIcon sx={{ 
+              animation: loading ? 'spin 2s linear infinite' : 'none',
+              '@keyframes spin': {
+                '0%': { transform: 'rotate(0deg)' },
+                '100%': { transform: 'rotate(360deg)' },
+              }
+            }} />
+          </IconButton>
 
           <Popover
             open={Boolean(dateAnchorEl)}
@@ -936,54 +957,50 @@ export default function Template3Page() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: '1px solid #fee2e2',
+            bgcolor: '#fef2f2',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Box
-              sx={{
-                width: 40,
-                height: 40,
-                borderRadius: 1,
-                bgcolor: '#fee2e2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <ErrorIcon sx={{ fontSize: 24, color: '#dc2626' }} />
-            </Box>
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <ErrorIcon sx={{ color: '#ef4444', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#b91c1c' }}>
               Échec de connexion ERP
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mb: 2, p: 2, bgcolor: '#f8fafc', borderRadius: 1, border: '1px solid #e5e7eb' }}>
+        <DialogContent sx={{ mt: 2 }}>
+          <Box sx={{ mb: 2, p: 2, bgcolor: '#f8fafc', borderRadius: 1.5, border: '1px solid #e2e8f0' }}>
             <Typography variant="body2" sx={{ color: '#374151' }}>
               {errorMessage}
             </Typography>
           </Box>
-          <Typography variant="body2" sx={{ color: '#6b7280' }}>
+          <Typography variant="body2" sx={{ color: '#64748b' }}>
             Vérifiez vos paramètres de connexion ERP puis réessayez.
           </Typography>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             variant="outlined"
             onClick={handleGoToConfig}
             sx={{
               textTransform: 'none',
-              borderRadius: 1,
-              borderColor: '#3b82f6',
-              color: '#3b82f6',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                borderColor: '#2563eb',
-                bgcolor: '#eff6ff',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Aller à la configuration
@@ -993,7 +1010,9 @@ export default function Template3Page() {
             onClick={handleRetry}
             sx={{
               textTransform: 'none',
-              borderRadius: 1,
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               bgcolor: '#3b82f6',
               color: '#ffffff',
               '&:hover': {

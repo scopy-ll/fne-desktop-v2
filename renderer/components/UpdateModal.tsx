@@ -11,7 +11,10 @@ import {
   LinearProgress,
   Typography,
 } from '@mui/material'
-import InfoIcon from '@mui/icons-material/Info'
+import UpdateIcon from '@mui/icons-material/SystemUpdate'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import ErrorIcon from '@mui/icons-material/Error'
 
 export default function UpdateModal() {
   const [open, setOpen] = useState(false)
@@ -108,50 +111,44 @@ export default function UpdateModal() {
       }}
       PaperProps={{
         sx: {
-          borderRadius: 0.2,
-          p: 1.5,
-          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+          borderRadius: 2,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
         },
       }}
     >
-      <DialogTitle sx={{ pb: 1 }}>
+      <DialogTitle 
+        sx={{ 
+          borderBottom: error ? '1px solid #fee2e2' : isDownloaded ? '1px solid #dcfce7' : '1px solid #e0f2fe', 
+          bgcolor: error ? '#fef2f2' : isDownloaded ? '#f0fdf4' : '#f0f9ff', 
+          py: 2 
+        }}
+      >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Box 
-            sx={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              width: 32,
-              height: 32,
-              borderRadius: '50%',
-              bgcolor: error ? '#fee2e2' : '#eff6ff',
-            }}
-          >
-            <InfoIcon 
-              sx={{ 
-                fontSize: 20, 
-                color: error ? '#ef4444' : '#2563eb' 
-              }} 
-            />
-          </Box>
-          <Typography variant="h6" sx={{ fontWeight: 600, color: '#374151' }}>
+          {error ? (
+            <ErrorIcon sx={{ color: '#ef4444', fontSize: 24 }} />
+          ) : isDownloaded ? (
+            <CheckCircleIcon sx={{ color: '#22c55e', fontSize: 24 }} />
+          ) : (
+            <UpdateIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+          )}
+          <Typography variant="h6" sx={{ fontWeight: 600, color: error ? '#b91c1c' : isDownloaded ? '#15803d' : '#0369a1' }}>
             {error ? 'Erreur de mise à jour' : isDownloaded ? 'Mise à jour prête' : 'Mise à jour disponible'}
           </Typography>
         </Box>
       </DialogTitle>
       
-      <DialogContent sx={{ pb: 2 }}>
+      <DialogContent sx={{ mt: 2, pb: 2 }}>
         {error ? (
-          <DialogContentText sx={{ color: '#ef4444', fontSize: '1rem', lineHeight: 1.6 }}>
+          <DialogContentText sx={{ color: '#4b5563', fontSize: '1rem', lineHeight: 1.6 }}>
             {error}
           </DialogContentText>
         ) : isDownloaded ? (
-          <DialogContentText sx={{ color: '#6b7280', fontSize: '1.05rem', lineHeight: 1.6, mt: 1 }}>
+          <DialogContentText sx={{ color: '#4b5563', fontSize: '1.05rem', lineHeight: 1.6 }}>
             Le téléchargement est terminé. L'application doit redémarrer pour installer la mise à jour.
           </DialogContentText>
         ) : (
           <Box>
-            <DialogContentText sx={{ color: '#6b7280', fontSize: '1rem', lineHeight: 1.6, mb: loading ? 3 : 0 }}>
+            <DialogContentText sx={{ color: '#4b5563', fontSize: '1rem', lineHeight: 1.6, mb: loading ? 3 : 0 }}>
               {loading 
                 ? 'Téléchargement de la nouvelle version en cours...' 
                 : 'Une nouvelle version de l\'application est disponible. Voulez-vous la mettre à jour maintenant ?'}
@@ -159,10 +156,10 @@ export default function UpdateModal() {
             {loading && (
               <Box sx={{ width: '100%', mt: 1 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#2563eb' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 600, color: '#0369a1' }}>
                     Progression
                   </Typography>
-                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#2563eb' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 600, color: '#0369a1' }}>
                     {downloadProgress}%
                   </Typography>
                 </Box>
@@ -170,16 +167,17 @@ export default function UpdateModal() {
                   variant="determinate" 
                   value={downloadProgress} 
                   sx={{ 
-                    height: 6, 
-                    borderRadius: 0,
-                    bgcolor: '#eff6ff',
+                    height: 8, 
+                    borderRadius: 4,
+                    bgcolor: '#e0f2fe',
                     '& .MuiLinearProgress-bar': {
-                      bgcolor: '#2563eb',
+                      bgcolor: '#3b82f6',
+                      borderRadius: 4,
                     }
                   }} 
                 />
                 {downloadSize.total > 0 && (
-                  <Typography variant="caption" sx={{ mt: 0.5, display: 'block', color: '#64748b', fontWeight: 500 }}>
+                  <Typography variant="caption" sx={{ mt: 1, display: 'block', color: '#64748b', fontWeight: 500 }}>
                     {formatMB(downloadSize.transferred)} Mo sur {formatMB(downloadSize.total)} Mo
                   </Typography>
                 )}
@@ -189,15 +187,16 @@ export default function UpdateModal() {
         )}
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, pb: 2, gap: 2 }}>
+      <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
         {(!loading || error) && !isDownloaded && (
           <Button 
             onClick={handleClose} 
             sx={{ 
               textTransform: 'none', 
-              fontWeight: 600, 
-              color: '#2563eb',
-              '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' }
+              fontWeight: 500, 
+              color: '#666666',
+              px: 3,
+              '&:hover': { bgcolor: '#f5f5f5' }
             }}
           >
             {error ? 'Fermer' : 'Pas maintenant'}
@@ -211,41 +210,53 @@ export default function UpdateModal() {
             disabled={loading}
             sx={{ 
               textTransform: 'none', 
-              fontWeight: 700, 
-              px: 4,
-              py: 1,
-              borderRadius: 0.5,
-              bgcolor: '#1e293b',
-              '&:hover': { bgcolor: '#0f172a' },
+              fontWeight: 600, 
+              px: 3,
+              borderRadius: 1.5,
+              bgcolor: '#3b82f6',
+              '&:hover': { bgcolor: '#2563eb' },
               boxShadow: 'none',
             }}
-            startIcon={loading ? <CircularProgress size={16} color="inherit" /> : null}
+            startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
           >
             {loading ? 'Téléchargement...' : 'Mettre à jour'}
           </Button>
         )}
 
         {isDownloaded && !error && (
-          <Button
-            onClick={handleInstall}
-            variant="contained"
-            sx={{ 
-              textTransform: 'none', 
-              fontWeight: 700, 
-              px: 3,
-              py: 1.5,
-              borderRadius: 0.5,
-              bgcolor: '#1e293b',
-              color: '#ffffff',
-              boxShadow: 'none',
-              '&:hover': { 
-                backgroundColor: '#0f172a',
+          <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'flex-end' }}>
+             <Button 
+              onClick={handleClose} 
+              sx={{ 
+                textTransform: 'none', 
+                fontWeight: 500, 
+                color: '#666666',
+                px: 3,
+                '&:hover': { bgcolor: '#f5f5f5' }
+              }}
+            >
+              Plus tard
+            </Button>
+            <Button
+              onClick={handleInstall}
+              variant="contained"
+              sx={{ 
+                textTransform: 'none', 
+                fontWeight: 600, 
+                px: 3,
+                borderRadius: 1.5,
+                bgcolor: '#1e293b', // Sombre comme sur l'image pour l'action principale d'update
+                color: '#ffffff',
                 boxShadow: 'none',
-              },
-            }}
-          >
-            Installer et redémarrer
-          </Button>
+                '&:hover': { 
+                  backgroundColor: '#0f172a',
+                  boxShadow: 'none',
+                },
+              }}
+            >
+              Installer et redémarrer
+            </Button>
+          </Box>
         )}
 
         {error && (
@@ -254,11 +265,13 @@ export default function UpdateModal() {
             variant="contained"
             sx={{ 
               textTransform: 'none', 
-              fontWeight: 700,
-              borderRadius: 0.5,
+              fontWeight: 600,
+              px: 3,
+              borderRadius: 1.5,
               bgcolor: '#ef4444',
               '&:hover': { bgcolor: '#dc2626' }
             }}
+            startIcon={<RefreshIcon />}
           >
             Réessayer
           </Button>

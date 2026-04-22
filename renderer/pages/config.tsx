@@ -51,7 +51,7 @@ import {
   Business as BusinessIcon,
   QrCode as QrCodeIcon,
 } from '@mui/icons-material'
-import { getToken } from '../lib/api'
+import { getToken, logout } from '../lib/api'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
 import { ERPConfig, Connector, ERPType } from '../lib/erp-types'
@@ -97,6 +97,11 @@ export default function Template3ConfigPage() {
   const [exportEncryptionKey, setExportEncryptionKey] = useState('')
   const [importing, setImporting] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [dangerModal, setDangerModal] = useState<{ open: boolean, type: 'reset-db' | 'factory-reset' | 'reset-config' | null }>({
+    open: false,
+    type: null
+  })
+  const [performingDangerAction, setPerformingDangerAction] = useState(false)
   const [connectionValues, setConnectionValues] = useState<Record<string, any>>({})
   const [isLocked, setIsLocked] = useState(true)
   const showToast = useToast()
@@ -403,18 +408,18 @@ export default function Template3ConfigPage() {
     try {
       // Si on utilise la nouvelle structure ERP
       if (erpConfig && erpConfig.connectorId) {
-      const configToSave: ERPConfig = {
-        ...erpConfig,
-        connection: connectionValues,
-        apiKey: (cfg.apiKey && cfg.apiKey.trim() !== '' ? cfg.apiKey : (erpConfig as any).apiKey || ''),
-        pointOfSale: cfg.pointOfSale,
-        establishment: cfg.establishment,
-        commercialMessage: cfg.commercialMessage,
-        footer: cfg.footer,
-        stickerConfig: stickerConfig,
-      }
-      await (window as any).ipc.invoke('save-config', configToSave)
-      showToast('Configuration enregistrée', 'success')
+        const configToSave: ERPConfig = {
+          ...erpConfig,
+          connection: connectionValues,
+          apiKey: (cfg.apiKey && cfg.apiKey.trim() !== '' ? cfg.apiKey : (erpConfig as any).apiKey || ''),
+          pointOfSale: cfg.pointOfSale,
+          establishment: cfg.establishment,
+          commercialMessage: cfg.commercialMessage,
+          footer: cfg.footer,
+          stickerConfig: stickerConfig,
+        }
+        await (window as any).ipc.invoke('save-config', configToSave)
+        showToast('Configuration enregistrée', 'success')
         setEditMode(false)
         // Recharger la config pour s'assurer que tout est synchronisé
         await loadConfig()
@@ -525,6 +530,48 @@ export default function Template3ConfigPage() {
 
   const handleCloseConfirm = () => {
     setConfirmModal({ open: false, action: null })
+  }
+
+  const handlePerformDangerAction = async () => {
+    if (!dangerModal.type) return
+    setPerformingDangerAction(true)
+    try {
+      if (dangerModal.type === 'reset-db') {
+        const res = await (window as any).ipc.invoke('clear-sqlite-db')
+        if (res && res.ok) {
+          showToast('Base de données locale réinitialisée', 'success')
+        } else {
+          showToast(`Erreur: ${res?.error || 'Inconnue'}`, 'error')
+        }
+      } else if (dangerModal.type === 'factory-reset') {
+        const res = await (window as any).ipc.invoke('factory-reset')
+        if (res && res.ok) {
+          showToast('Logiciel remis à zéro', 'success')
+          // Déconnexion et redirection
+          logout()
+          router.push('/login')
+        } else {
+          showToast(`Erreur: ${res?.error || 'Inconnue'}`, 'error')
+        }
+      } else if (dangerModal.type === 'reset-config') {
+        const res = await (window as any).ipc.invoke('reset-store')
+        if (res && res.ok) {
+          showToast('Configuration réinitialisée avec succès', 'success')
+          // Reload config and encryption key after a short delay
+          setTimeout(async () => {
+            await loadConfig()
+            await loadEncryptionKey()
+          }, 100)
+        } else {
+          showToast(`Erreur: ${res?.message || 'Réinitialisation échouée'}`, 'error')
+        }
+      }
+    } catch (err: any) {
+      showToast(`Erreur système: ${err.message}`, 'error')
+    } finally {
+      setPerformingDangerAction(false)
+      setDangerModal({ open: false, type: null })
+    }
   }
 
   const handleConfirmAction = async () => {
@@ -638,26 +685,7 @@ export default function Template3ConfigPage() {
   }
 
   async function handleResetStore() {
-    if (!confirm('Êtes-vous sûr de vouloir réinitialiser le store ? Toutes les données de configuration seront perdues.')) {
-      return
-    }
-
-    try {
-      const res = await (window as any).ipc.invoke('reset-store')
-      if (res && res.ok) {
-        showToast('Store réinitialisé avec succès', 'success')
-        // Reload config and encryption key after a short delay
-        setTimeout(async () => {
-          await loadConfig()
-          await loadEncryptionKey()
-        }, 100)
-      } else {
-        showToast(`Erreur: ${res?.message || 'Réinitialisation échouée'}`, 'error')
-      }
-    } catch (e) {
-      console.error('Error resetting store:', e)
-      showToast("Erreur lors de la réinitialisation", 'error')
-    }
+    setDangerModal({ open: true, type: 'reset-config' })
   }
 
   async function handleExportLocalDb() {
@@ -850,6 +878,11 @@ export default function Template3ConfigPage() {
                 iconPosition="start"
                 label="Sécurité"
               />
+              <Tab
+                icon={<WarningIcon sx={{ fontSize: 20, mb: 0.5 }} />}
+                iconPosition="start"
+                label="Zone dangereuse"
+              />
             </Tabs>
             {/* Action Buttons */}
             {!isLocked && (
@@ -896,30 +929,6 @@ export default function Template3ConfigPage() {
                 >
                   Exporter
                 </Button>
-                {activeTab === 3 && (
-                  <Button
-                    variant="outlined"
-                    startIcon={<RefreshIcon />}
-                    onClick={handleResetStore}
-                    size="small"
-                    color="error"
-                    sx={{
-                      textTransform: 'none',
-                      borderRadius: 1,
-                      borderColor: '#ef4444',
-                      color: '#ef4444',
-                      px: 2,
-                      py: 0.75,
-                      fontSize: '0.875rem',
-                      '&:hover': {
-                        borderColor: '#dc2626',
-                        bgcolor: '#fee2e2',
-                      },
-                    }}
-                  >
-                    Réinitialiser
-                  </Button>
-                )}
               </Box>
             )}
           </Box>
@@ -934,372 +943,372 @@ export default function Template3ConfigPage() {
               <>
                 {/* ERP Tab */}
                 {activeTab === 0 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  maxWidth: 800,
-                }}
-              >
-                <Box>
-                  <Typography
-                    variant="subtitle1"
-                    sx={{
-                      fontWeight: 600,
-                      color: '#333333',
-                      mb: 1.5,
-                      fontSize: '0.875rem',
-                    }}
-                  >
-                    Paramètres
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: '#666666',
-                      fontSize: '0.75rem',
-                      mb: 2,
-                    }}
-                  >
-                    Sélectionnez votre système de facturation (ERP ou système proprietaire) et sa version
-                  </Typography>
-                </Box>
-
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-                    gap: 3,
-                  }}
-                >
-                  <FormControl fullWidth size="small" disabled={!editMode}>
-                    <InputLabel>Type de système</InputLabel>
-                    <Select
-                      value={erpConfig?.erpType || ''}
-                      onChange={(e) => handleERPTypeChange(e.target.value as ERPType)}
-                      label="Type d'ERP"
-                    >
-                      {availableConnectors.length === 0 ? (
-                        <>
-                          <MenuItem value="odoo">Odoo</MenuItem>
-                          <MenuItem value="sage-100">Sage 100</MenuItem>
-                          <MenuItem value="sap">SAP</MenuItem>
-                        </>
-                      ) : (
-                        Array.from(new Set(availableConnectors.map((c: Connector) => c.erpType)))
-                          .map((t) => (
-                            <MenuItem key={t} value={t as ERPType}>
-                              {t === 'odoo' ? 'Odoo' : t === 'sage-100' ? 'Sage 100' : t === 'sap' ? 'SAP' : t === 'sipef-sys' ? 'SIPEF SYS' : t}
-                            </MenuItem>
-                          ))
-                      )}
-                    </Select>
-                  </FormControl>
-
-                  <FormControl fullWidth size="small" disabled={!editMode || !erpConfig?.erpType}>
-                    <InputLabel>Version</InputLabel>
-                    <Select
-                      value={erpConfig?.erpVersion || ''}
-                      onChange={(e) => handleERPVersionChange(e.target.value)}
-                      label="Version"
-                    >
-                      {availableConnectors.length === 0 ? (
-                        <MenuItem disabled value="">
-                          <Typography variant="body2" sx={{ color: '#999', fontStyle: 'italic' }}>
-                            Aucun connecteur disponible
-                          </Typography>
-                        </MenuItem>
-                      ) : availableConnectors
-                        .filter(c => c.erpType === erpConfig?.erpType)
-                        .length === 0 ? (
-                        <MenuItem disabled value="">
-                          <Typography variant="body2" sx={{ color: '#999', fontStyle: 'italic' }}>
-                            Aucune version disponible pour {erpConfig?.erpType}
-                          </Typography>
-                        </MenuItem>
-                      ) : (
-                        availableConnectors
-                          .filter(c => c.erpType === erpConfig?.erpType)
-                          .map((connector) => (
-                            <MenuItem key={connector.connectorId} value={connector.erpVersion}>
-                              {connector.erpVersion}
-                            </MenuItem>
-                          ))
-                      )}
-                    </Select>
-                  </FormControl>
-                </Box>
-
-                {currentConnector && (
                   <Box
                     sx={{
-                      p: 2,
-                      bgcolor: '#f8f9fa',
-                      borderRadius: 1,
-                      border: '1px solid #e5e7eb',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      maxWidth: 800,
                     }}
                   >
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        fontWeight: 600,
-                        color: '#333333',
-                        mb: 0.5,
-                      }}
-                    >
-                      Connecteur: {currentConnector.name}
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: '#666666',
-                        fontSize: '0.75rem',
-                      }}
-                    >
-                      {currentConnector.description}
-                    </Typography>
-                  </Box>
-                )}
-              </Box>
-            )}
+                    <Box>
+                      <Typography
+                        variant="subtitle1"
+                        sx={{
+                          fontWeight: 600,
+                          color: '#333333',
+                          mb: 1.5,
+                          fontSize: '0.875rem',
+                        }}
+                      >
+                        Paramètres
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: '#666666',
+                          fontSize: '0.75rem',
+                          mb: 2,
+                        }}
+                      >
+                        Sélectionnez votre système de facturation (ERP ou système proprietaire) et sa version
+                      </Typography>
+                    </Box>
 
-            {/* Base de données Tab */}
-            {activeTab === 1 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  maxWidth: 800,
-                }}
-              >
-                <Box>
-                  <Typography
-                    variant="subtitle1"
-                    sx={{
-                      fontWeight: 600,
-                      color: '#333333',
-                      mb: 1.5,
-                      fontSize: '0.875rem',
-                    }}
-                  >
-                    Paramètres de base de données
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: '#666666',
-                      fontSize: '0.75rem',
-                      mb: 2,
-                    }}
-                  >
-                    {currentConnector
-                      ? 'Configurez les informations d\'accès selon votre connecteur'
-                      : 'Sélectionnez d\'abord un ERP et une version dans l\'onglet ERP'}
-                  </Typography>
-                </Box>
-
-                {(currentConnector || (erpConfig && erpConfig.connectorId)) ? (
-                  <>
-                    {/* Champs de connexion dynamiques */}
                     <Box
                       sx={{
-                        display: 'flex',
-                        flexDirection: 'column',
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
                         gap: 3,
                       }}
                     >
+                      <FormControl fullWidth size="small" disabled={!editMode}>
+                        <InputLabel>Type de système</InputLabel>
+                        <Select
+                          value={erpConfig?.erpType || ''}
+                          onChange={(e) => handleERPTypeChange(e.target.value as ERPType)}
+                          label="Type d'ERP"
+                        >
+                          {availableConnectors.length === 0 ? (
+                            <>
+                              <MenuItem value="odoo">Odoo</MenuItem>
+                              <MenuItem value="sage-100">Sage 100</MenuItem>
+                              <MenuItem value="sap">SAP</MenuItem>
+                            </>
+                          ) : (
+                            Array.from(new Set(availableConnectors.map((c: Connector) => c.erpType)))
+                              .map((t) => (
+                                <MenuItem key={t} value={t as ERPType}>
+                                  {t === 'odoo' ? 'Odoo' : t === 'sage-100' ? 'Sage 100' : t === 'sap' ? 'SAP' : t === 'sipef-sys' ? 'SIPEF SYS' : t}
+                                </MenuItem>
+                              ))
+                          )}
+                        </Select>
+                      </FormControl>
+
+                      <FormControl fullWidth size="small" disabled={!editMode || !erpConfig?.erpType}>
+                        <InputLabel>Version</InputLabel>
+                        <Select
+                          value={erpConfig?.erpVersion || ''}
+                          onChange={(e) => handleERPVersionChange(e.target.value)}
+                          label="Version"
+                        >
+                          {availableConnectors.length === 0 ? (
+                            <MenuItem disabled value="">
+                              <Typography variant="body2" sx={{ color: '#999', fontStyle: 'italic' }}>
+                                Aucun connecteur disponible
+                              </Typography>
+                            </MenuItem>
+                          ) : availableConnectors
+                            .filter(c => c.erpType === erpConfig?.erpType)
+                            .length === 0 ? (
+                            <MenuItem disabled value="">
+                              <Typography variant="body2" sx={{ color: '#999', fontStyle: 'italic' }}>
+                                Aucune version disponible pour {erpConfig?.erpType}
+                              </Typography>
+                            </MenuItem>
+                          ) : (
+                            availableConnectors
+                              .filter(c => c.erpType === erpConfig?.erpType)
+                              .map((connector) => (
+                                <MenuItem key={connector.connectorId} value={connector.erpVersion}>
+                                  {connector.erpVersion}
+                                </MenuItem>
+                              ))
+                          )}
+                        </Select>
+                      </FormControl>
+                    </Box>
+
+                    {currentConnector && (
                       <Box
                         sx={{
-                          display: 'grid',
-                          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-                          gap: 3,
+                          p: 2,
+                          bgcolor: '#f8f9fa',
+                          borderRadius: 1,
+                          border: '1px solid #e5e7eb',
                         }}
                       >
-                        {currentConnector && Object.entries(currentConnector.connectionFields).map(([fieldName, fieldConfig]) => {
-                          const isPassword = fieldConfig.type === 'password'
-                          const showState = fieldName === 'host' ? showHost :
-                            fieldName === 'port' ? showPort :
-                              fieldName === 'database' || fieldName === 'db' ? showDatabase :
-                                fieldName === 'user' ? showUser :
-                                  fieldName === 'password' ? showPassword : false
-                          const setShowState = fieldName === 'host' ? setShowHost :
-                            fieldName === 'port' ? setShowPort :
-                              fieldName === 'database' || fieldName === 'db' ? setShowDatabase :
-                                fieldName === 'user' ? setShowUser :
-                                  fieldName === 'password' ? setShowPassword : () => { }
-
-                          return (
-                            <TextField
-                              key={fieldName}
-                              fullWidth
-                              label={fieldConfig.label}
-                              type={isPassword && !showState ? 'password' : fieldConfig.type === 'number' ? 'number' : 'text'}
-                              value={connectionValues[fieldName] || ''}
-                              onChange={(e) => handleConnectionFieldChange(fieldName, fieldConfig.type === 'number' ? Number(e.target.value) : e.target.value)}
-                              placeholder={fieldConfig.placeholder}
-                              size="small"
-                              disabled={!editMode}
-                              required={fieldConfig.required}
-                              InputProps={{
-                                startAdornment: (
-                                  <InputAdornment position="start">
-                                    {isPassword ? (
-                                      <VpnKeyIcon fontSize="small" sx={{ color: '#666666' }} />
-                                    ) : fieldName.includes('host') || fieldName.includes('server') ? (
-                                      <DnsIcon fontSize="small" sx={{ color: '#666666' }} />
-                                    ) : fieldName.includes('database') || fieldName.includes('db') ? (
-                                      <StorageIcon fontSize="small" sx={{ color: '#666666' }} />
-                                    ) : (
-                                      <PersonIcon fontSize="small" sx={{ color: '#666666' }} />
-                                    )}
-                                  </InputAdornment>
-                                ),
-                                endAdornment: isPassword ? (
-                                  <InputAdornment position="end">
-                                    <IconButton
-                                      aria-label={`toggle ${fieldName} visibility`}
-                                      onClick={() => setShowState(!showState)}
-                                      edge="end"
-                                      size="small"
-                                      sx={{ color: '#666666' }}
-                                    >
-                                      {showState ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                                    </IconButton>
-                                  </InputAdornment>
-                                ) : undefined,
-                              }}
-                              sx={{
-                                '& .MuiOutlinedInput-root': {
-                                  borderRadius: 1,
-                                  bgcolor: '#ffffff',
-                                  '& fieldset': {
-                                    borderColor: '#e5e7eb',
-                                  },
-                                  '&:hover fieldset': {
-                                    borderColor: '#d1d5db',
-                                  },
-                                  '&.Mui-focused fieldset': {
-                                    borderColor: '#3b82f6',
-                                  },
-                                },
-                              }}
-                            />
-                          )
-                        })}
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            fontWeight: 600,
+                            color: '#333333',
+                            mb: 0.5,
+                          }}
+                        >
+                          Connecteur: {currentConnector.name}
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: '#666666',
+                            fontSize: '0.75rem',
+                          }}
+                        >
+                          {currentConnector.description}
+                        </Typography>
                       </Box>
+                    )}
+                  </Box>
+                )}
+
+                {/* Base de données Tab */}
+                {activeTab === 1 && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      maxWidth: 800,
+                    }}
+                  >
+                    <Box>
+                      <Typography
+                        variant="subtitle1"
+                        sx={{
+                          fontWeight: 600,
+                          color: '#333333',
+                          mb: 1.5,
+                          fontSize: '0.875rem',
+                        }}
+                      >
+                        Paramètres de base de données
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: '#666666',
+                          fontSize: '0.75rem',
+                          mb: 2,
+                        }}
+                      >
+                        {currentConnector
+                          ? 'Configurez les informations d\'accès selon votre connecteur'
+                          : 'Sélectionnez d\'abord un ERP et une version dans l\'onglet ERP'}
+                      </Typography>
                     </Box>
 
-                    {/* External DB params are internal; no UI */}
-                    {/* Section Modèle/Table et Liste des champs masquée */}
-                    {false && (
+                    {(currentConnector || (erpConfig && erpConfig.connectorId)) ? (
                       <>
-                        <Divider />
-
-                        {/* Modèle/Table */}
-                        <Box>
-                          <Typography
-                            variant="subtitle2"
-                            sx={{
-                              fontWeight: 600,
-                              color: '#333333',
-                              mb: 1,
-                              fontSize: '0.875rem',
-                            }}
-                          >
-                            {currentConnector.model ? 'Modèle Odoo' : 'Table'}
-                          </Typography>
-                          <TextField
-                            fullWidth
-                            value={currentConnector.model || currentConnector.table || ''}
-                            size="small"
-                            disabled
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 1,
-                                bgcolor: '#f8f9fa',
-                              },
-                            }}
-                          />
-                        </Box>
-
-                        {/* Liste des champs */}
-                        <Box>
-                          <Typography
-                            variant="subtitle2"
-                            sx={{
-                              fontWeight: 600,
-                              color: '#333333',
-                              mb: 1,
-                              fontSize: '0.875rem',
-                            }}
-                          >
-                            Champs récupérés
-                          </Typography>
+                        {/* Champs de connexion dynamiques */}
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 3,
+                          }}
+                        >
                           <Box
                             sx={{
-                              p: 2,
-                              bgcolor: '#f8f9fa',
-                              borderRadius: 1,
-                              border: '1px solid #e5e7eb',
-                              maxHeight: 200,
-                              overflow: 'auto',
+                              display: 'grid',
+                              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+                              gap: 3,
                             }}
                           >
-                            <Box
-                              sx={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                gap: 1,
-                              }}
-                            >
-                              {currentConnector.fields.map((field) => (
-                                <Chip
-                                  key={field}
-                                  label={field}
+                            {currentConnector && Object.entries(currentConnector.connectionFields).map(([fieldName, fieldConfig]) => {
+                              const isPassword = fieldConfig.type === 'password'
+                              const showState = fieldName === 'host' ? showHost :
+                                fieldName === 'port' ? showPort :
+                                  fieldName === 'database' || fieldName === 'db' ? showDatabase :
+                                    fieldName === 'user' ? showUser :
+                                      fieldName === 'password' ? showPassword : false
+                              const setShowState = fieldName === 'host' ? setShowHost :
+                                fieldName === 'port' ? setShowPort :
+                                  fieldName === 'database' || fieldName === 'db' ? setShowDatabase :
+                                    fieldName === 'user' ? setShowUser :
+                                      fieldName === 'password' ? setShowPassword : () => { }
+
+                              return (
+                                <TextField
+                                  key={fieldName}
+                                  fullWidth
+                                  label={fieldConfig.label}
+                                  type={isPassword && !showState ? 'password' : fieldConfig.type === 'number' ? 'number' : 'text'}
+                                  value={connectionValues[fieldName] || ''}
+                                  onChange={(e) => handleConnectionFieldChange(fieldName, fieldConfig.type === 'number' ? Number(e.target.value) : e.target.value)}
+                                  placeholder={fieldConfig.placeholder}
                                   size="small"
+                                  disabled={!editMode}
+                                  required={fieldConfig.required}
+                                  InputProps={{
+                                    startAdornment: (
+                                      <InputAdornment position="start">
+                                        {isPassword ? (
+                                          <VpnKeyIcon fontSize="small" sx={{ color: '#666666' }} />
+                                        ) : fieldName.includes('host') || fieldName.includes('server') ? (
+                                          <DnsIcon fontSize="small" sx={{ color: '#666666' }} />
+                                        ) : fieldName.includes('database') || fieldName.includes('db') ? (
+                                          <StorageIcon fontSize="small" sx={{ color: '#666666' }} />
+                                        ) : (
+                                          <PersonIcon fontSize="small" sx={{ color: '#666666' }} />
+                                        )}
+                                      </InputAdornment>
+                                    ),
+                                    endAdornment: isPassword ? (
+                                      <InputAdornment position="end">
+                                        <IconButton
+                                          aria-label={`toggle ${fieldName} visibility`}
+                                          onClick={() => setShowState(!showState)}
+                                          edge="end"
+                                          size="small"
+                                          sx={{ color: '#666666' }}
+                                        >
+                                          {showState ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                                        </IconButton>
+                                      </InputAdornment>
+                                    ) : undefined,
+                                  }}
                                   sx={{
-                                    bgcolor: '#ffffff',
-                                    border: '1px solid #e5e7eb',
-                                    fontSize: '0.75rem',
+                                    '& .MuiOutlinedInput-root': {
+                                      borderRadius: 1,
+                                      bgcolor: '#ffffff',
+                                      '& fieldset': {
+                                        borderColor: '#e5e7eb',
+                                      },
+                                      '&:hover fieldset': {
+                                        borderColor: '#d1d5db',
+                                      },
+                                      '&.Mui-focused fieldset': {
+                                        borderColor: '#3b82f6',
+                                      },
+                                    },
                                   }}
                                 />
-                              ))}
-                            </Box>
+                              )
+                            })}
                           </Box>
                         </Box>
-                      </>
-                    )}
 
-                    <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                      <Button
-                        onClick={handleTestConnection}
-                        variant="contained"
-                        startIcon={testingConn ? <CircularProgress size={20} color="inherit" /> : <DnsIcon />}
-                        disabled={testingConn}
-                        size="small"
-                        sx={{ textTransform: 'none', borderRadius: 1, bgcolor: '#16a34a', '&:hover': { bgcolor: '#15803d' } }}
-                      >
-                        Tester la connexion
-                      </Button>
+                        {/* External DB params are internal; no UI */}
+                        {/* Section Modèle/Table et Liste des champs masquée */}
+                        {false && (
+                          <>
+                            <Divider />
 
-                      <Button
-                        onClick={() => setResetDbModalOpen(true)}
-                        variant="contained"
-                        startIcon={<WarningIcon />}
-                        color="error"
-                        size="small"
-                        sx={{ textTransform: 'none', borderRadius: 1, bgcolor: '#ef4444', '&:hover': { bgcolor: '#dc2626' } }}
-                      >
-                        Réinitialiser la base locale
-                      </Button>
-                    </Box>
+                            {/* Modèle/Table */}
+                            <Box>
+                              <Typography
+                                variant="subtitle2"
+                                sx={{
+                                  fontWeight: 600,
+                                  color: '#333333',
+                                  mb: 1,
+                                  fontSize: '0.875rem',
+                                }}
+                              >
+                                {currentConnector.model ? 'Modèle Odoo' : 'Table'}
+                              </Typography>
+                              <TextField
+                                fullWidth
+                                value={currentConnector.model || currentConnector.table || ''}
+                                size="small"
+                                disabled
+                                sx={{
+                                  '& .MuiOutlinedInput-root': {
+                                    borderRadius: 1,
+                                    bgcolor: '#f8f9fa',
+                                  },
+                                }}
+                              />
+                            </Box>
 
-                    {/* <Divider /> */}
+                            {/* Liste des champs */}
+                            <Box>
+                              <Typography
+                                variant="subtitle2"
+                                sx={{
+                                  fontWeight: 600,
+                                  color: '#333333',
+                                  mb: 1,
+                                  fontSize: '0.875rem',
+                                }}
+                              >
+                                Champs récupérés
+                              </Typography>
+                              <Box
+                                sx={{
+                                  p: 2,
+                                  bgcolor: '#f8f9fa',
+                                  borderRadius: 1,
+                                  border: '1px solid #e5e7eb',
+                                  maxHeight: 200,
+                                  overflow: 'auto',
+                                }}
+                              >
+                                <Box
+                                  sx={{
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    gap: 1,
+                                  }}
+                                >
+                                  {currentConnector.fields.map((field) => (
+                                    <Chip
+                                      key={field}
+                                      label={field}
+                                      size="small"
+                                      sx={{
+                                        bgcolor: '#ffffff',
+                                        border: '1px solid #e5e7eb',
+                                        fontSize: '0.75rem',
+                                      }}
+                                    />
+                                  ))}
+                                </Box>
+                              </Box>
+                            </Box>
+                          </>
+                        )}
+
+                        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                          <Button
+                            onClick={handleTestConnection}
+                            variant="contained"
+                            startIcon={testingConn ? <CircularProgress size={20} color="inherit" /> : <DnsIcon />}
+                            disabled={testingConn}
+                            size="small"
+                            sx={{ textTransform: 'none', borderRadius: 1, bgcolor: '#16a34a', '&:hover': { bgcolor: '#15803d' } }}
+                          >
+                            Tester la connexion
+                          </Button>
+
+                          {/* <Button
+                            onClick={() => setResetDbModalOpen(true)}
+                            variant="contained"
+                            // startIcon={<WarningIcon />}
+                            color="error"
+                            size="small"
+                            sx={{ textTransform: 'none', borderRadius: 1, bgcolor: '#ef4444', '&:hover': { bgcolor: '#dc2626' } }}
+                          >
+                            Réinitialiser la base locale
+                          </Button> */}
+                        </Box>
+
+                        {/* <Divider /> */}
 
 
-                    {/* <Typography
+                        {/* <Typography
                       variant="subtitle1"
                       sx={{
                         fontWeight: 600,
@@ -1332,143 +1341,143 @@ export default function Template3ConfigPage() {
                         Réinitialiser la base locale
                       </Button>
                     </Box> */}
-                  </>
-                ) : (
-                  <Alert severity="info" sx={{ borderRadius: 1 }}>
-                    Veuillez d'abord sélectionner un ERP et une version dans l'onglet ERP.
-                  </Alert>
+                      </>
+                    ) : (
+                      <Alert severity="info" sx={{ borderRadius: 1 }}>
+                        Veuillez d'abord sélectionner un ERP et une version dans l'onglet ERP.
+                      </Alert>
+                    )}
+                  </Box>
                 )}
-              </Box>
-            )}
 
-            {/* Clé API Tab */}
-            {activeTab === 2 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  maxWidth: 600,
-                }}
-              >
-                <Box>
-                  <Typography
-                    variant="subtitle1"
+                {/* Clé API Tab */}
+                {activeTab === 2 && (
+                  <Box
                     sx={{
-                      fontWeight: 600,
-                      color: '#333333',
-                      mb: 1.5,
-                      fontSize: '0.875rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      maxWidth: 600,
                     }}
                   >
-                    FNE
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: '#666666',
-                      fontSize: '0.75rem',
-                      mb: 2,
-                    }}
-                  >
-                    Configurez les paramètres FNE (clé API et informations d'établissement)
-                  </Typography>
-                </Box>
-                <Box
-                  sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-                    gap: 3,
-                  }}
-                >
-                  <TextField
-                    fullWidth
-                    label="API Key"
-                    type={showApiKey ? 'text' : 'password'}
-                    value={cfg.apiKey}
-                    onChange={(e) => setCfg({ ...cfg, apiKey: e.target.value })}
-                    placeholder="clé API"
-                    size="small"
-                    disabled={!editMode}
-                    InputProps={{
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <VpnKeyIcon fontSize="small" sx={{ color: '#666666' }} />
-                        </InputAdornment>
-                      ),
-                      endAdornment: (
-                        <InputAdornment position="end">
-                          <IconButton
-                            aria-label="toggle api key visibility"
-                            onClick={() => setShowApiKey(!showApiKey)}
-                            edge="end"
-                            size="small"
-                            sx={{ color: '#666666' }}
-                          >
-                            {showApiKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                          </IconButton>
-                        </InputAdornment>
-                      ),
-                    }}
-                    sx={{
-                      gridColumn: { xs: 'auto', sm: '1 / -1' },
-                      '& .MuiOutlinedInput-root': {
-                        borderRadius: 1,
-                        bgcolor: '#ffffff',
-                        '& fieldset': {
-                          borderColor: '#e5e7eb',
-                        },
-                        '&:hover fieldset': {
-                          borderColor: '#d1d5db',
-                        },
-                        '&.Mui-focused fieldset': {
-                          borderColor: '#3b82f6',
-                        },
-                      },
-                    }}
-                  />
-                  <TextField
-                    fullWidth
-                    label="Point de vente"
-                    value={cfg.pointOfSale}
-                    onChange={(e) => setCfg({ ...cfg, pointOfSale: e.target.value })}
-                    placeholder="ex: Caisse 1"
-                    size="small"
-                    disabled={!editMode}
-                  />
-                  <TextField
-                    fullWidth
-                    label="Établissement"
-                    value={cfg.establishment}
-                    onChange={(e) => setCfg({ ...cfg, establishment: e.target.value })}
-                    placeholder="ex: FNE"
-                    size="small"
-                    disabled={!editMode}
-                  />
-                  <TextField
-                    fullWidth
-                    label="Message commercial"
-                    value={cfg.commercialMessage}
-                    onChange={(e) => setCfg({ ...cfg, commercialMessage: e.target.value })}
-                    placeholder="Message au bas de facture"
-                    size="small"
-                    disabled={!editMode}
-                  />
-                  <TextField
-                    fullWidth
-                    label="Pied de page"
-                    value={cfg.footer}
-                    onChange={(e) => setCfg({ ...cfg, footer: e.target.value })}
-                    placeholder="Informations de pied de page"
-                    size="small"
-                    disabled={!editMode}
-                  />
-                </Box>
-              </Box>
-            )}
+                    <Box>
+                      <Typography
+                        variant="subtitle1"
+                        sx={{
+                          fontWeight: 600,
+                          color: '#333333',
+                          mb: 1.5,
+                          fontSize: '0.875rem',
+                        }}
+                      >
+                        FNE
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: '#666666',
+                          fontSize: '0.75rem',
+                          mb: 2,
+                        }}
+                      >
+                        Configurez les paramètres FNE (clé API et informations d'établissement)
+                      </Typography>
+                    </Box>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+                        gap: 3,
+                      }}
+                    >
+                      <TextField
+                        fullWidth
+                        label="API Key"
+                        type={showApiKey ? 'text' : 'password'}
+                        value={cfg.apiKey}
+                        onChange={(e) => setCfg({ ...cfg, apiKey: e.target.value })}
+                        placeholder="clé API"
+                        size="small"
+                        disabled={!editMode}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start">
+                              <VpnKeyIcon fontSize="small" sx={{ color: '#666666' }} />
+                            </InputAdornment>
+                          ),
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              <IconButton
+                                aria-label="toggle api key visibility"
+                                onClick={() => setShowApiKey(!showApiKey)}
+                                edge="end"
+                                size="small"
+                                sx={{ color: '#666666' }}
+                              >
+                                {showApiKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                              </IconButton>
+                            </InputAdornment>
+                          ),
+                        }}
+                        sx={{
+                          gridColumn: { xs: 'auto', sm: '1 / -1' },
+                          '& .MuiOutlinedInput-root': {
+                            borderRadius: 1,
+                            bgcolor: '#ffffff',
+                            '& fieldset': {
+                              borderColor: '#e5e7eb',
+                            },
+                            '&:hover fieldset': {
+                              borderColor: '#d1d5db',
+                            },
+                            '&.Mui-focused fieldset': {
+                              borderColor: '#3b82f6',
+                            },
+                          },
+                        }}
+                      />
+                      <TextField
+                        fullWidth
+                        label="Point de vente"
+                        value={cfg.pointOfSale}
+                        onChange={(e) => setCfg({ ...cfg, pointOfSale: e.target.value })}
+                        placeholder="ex: Caisse 1"
+                        size="small"
+                        disabled={!editMode}
+                      />
+                      <TextField
+                        fullWidth
+                        label="Établissement"
+                        value={cfg.establishment}
+                        onChange={(e) => setCfg({ ...cfg, establishment: e.target.value })}
+                        placeholder="ex: FNE"
+                        size="small"
+                        disabled={!editMode}
+                      />
+                      <TextField
+                        fullWidth
+                        label="Message commercial"
+                        value={cfg.commercialMessage}
+                        onChange={(e) => setCfg({ ...cfg, commercialMessage: e.target.value })}
+                        placeholder="Message au bas de facture"
+                        size="small"
+                        disabled={!editMode}
+                      />
+                      <TextField
+                        fullWidth
+                        label="Pied de page"
+                        value={cfg.footer}
+                        onChange={(e) => setCfg({ ...cfg, footer: e.target.value })}
+                        placeholder="Informations de pied de page"
+                        size="small"
+                        disabled={!editMode}
+                      />
+                    </Box>
+                  </Box>
+                )}
 
-            {/* Sticker Tab */}
-            {/* {activeTab === 3 && (
+                {/* Sticker Tab */}
+                {/* {activeTab === 3 && (
               <Box
                 sx={{
                   display: 'flex',
@@ -1599,201 +1608,292 @@ export default function Template3ConfigPage() {
               </Box>
             )} */}
 
-            {/* Sécurité Tab */}
-            {activeTab === 3 && (
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  maxWidth: 600,
-                }}
-              >
-                <Box>
-                  <Typography
-                    variant="subtitle1"
+                {/* Sécurité Tab */}
+                {activeTab === 3 && (
+                  <Box
                     sx={{
-                      fontWeight: 600,
-                      color: '#333333',
-                      mb: 1.5,
-                      fontSize: '0.875rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      maxWidth: 600,
                     }}
                   >
-                    Clé de chiffrement
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    sx={{
-                      color: '#666666',
-                      fontSize: '0.75rem',
-                      mb: 2,
-                    }}
-                  >
-                    Le chiffrement est obligatoire. Vous pouvez modifier votre clé de chiffrement ici.
-                  </Typography>
-                </Box>
+                    <Box>
+                      <Typography
+                        variant="subtitle1"
+                        sx={{
+                          fontWeight: 600,
+                          color: '#333333',
+                          mb: 1.5,
+                          fontSize: '0.875rem',
+                        }}
+                      >
+                        Clé de chiffrement
+                      </Typography>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          color: '#666666',
+                          fontSize: '0.75rem',
+                          mb: 2,
+                        }}
+                      >
+                        Le chiffrement est obligatoire. Vous pouvez modifier votre clé de chiffrement ici.
+                      </Typography>
+                    </Box>
 
-                {/* Current Key Display */}
-                {encryptionKey && !editingEncryptionKey && (
-                  <Box>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: '#666666',
-                        fontSize: '0.75rem',
-                        mb: 1,
-                        fontWeight: 500,
-                      }}
-                    >
-                      Clé actuelle
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      value={encryptionKey}
-                      type={showEncryptionKey ? 'text' : 'password'}
-                      size="small"
-                      disabled
-                      InputProps={{
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton
-                              onClick={() => setShowEncryptionKey(!showEncryptionKey)}
-                              edge="end"
-                              size="small"
-                              sx={{ color: '#666666', mr: 1 }}
-                            >
-                              {showEncryptionKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                            </IconButton>
-                            <IconButton
-                              onClick={handleCopyEncryptionKey}
-                              edge="end"
-                              size="small"
-                              sx={{ color: '#666666', mr: 1 }}
-                              title="Copier la clé"
-                            >
-                              <ContentCopyIcon />
-                            </IconButton>
-                            <IconButton
-                              onClick={() => {
-                                setEditingEncryptionKey(true)
-                                setNewEncryptionKey('')
-                              }}
-                              edge="end"
-                              size="small"
-                              sx={{ color: '#666666' }}
-                              title="Modifier la clé"
-                            >
-                              <EditIcon />
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={{
-                        '& .MuiOutlinedInput-root': {
-                          borderRadius: 1,
-                          bgcolor: '#f8f9fa',
-                          '& fieldset': {
-                            borderColor: '#e5e7eb',
-                          },
-                          '&.Mui-disabled': {
-                            bgcolor: '#f8f9fa',
-                            color: '#333333',
-                            WebkitTextFillColor: '#333333',
-                          },
-                        },
-                      }}
-                    />
+                    {/* Current Key Display */}
+                    {encryptionKey && !editingEncryptionKey && (
+                      <Box>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: '#666666',
+                            fontSize: '0.75rem',
+                            mb: 1,
+                            fontWeight: 500,
+                          }}
+                        >
+                          Clé actuelle
+                        </Typography>
+                        <TextField
+                          fullWidth
+                          value={encryptionKey}
+                          type={showEncryptionKey ? 'text' : 'password'}
+                          size="small"
+                          disabled
+                          InputProps={{
+                            endAdornment: (
+                              <InputAdornment position="end">
+                                <IconButton
+                                  onClick={() => setShowEncryptionKey(!showEncryptionKey)}
+                                  edge="end"
+                                  size="small"
+                                  sx={{ color: '#666666', mr: 1 }}
+                                >
+                                  {showEncryptionKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                                </IconButton>
+                                <IconButton
+                                  onClick={handleCopyEncryptionKey}
+                                  edge="end"
+                                  size="small"
+                                  sx={{ color: '#666666', mr: 1 }}
+                                  title="Copier la clé"
+                                >
+                                  <ContentCopyIcon />
+                                </IconButton>
+                                <IconButton
+                                  onClick={() => {
+                                    setEditingEncryptionKey(true)
+                                    setNewEncryptionKey('')
+                                  }}
+                                  edge="end"
+                                  size="small"
+                                  sx={{ color: '#666666' }}
+                                  title="Modifier la clé"
+                                >
+                                  <EditIcon />
+                                </IconButton>
+                              </InputAdornment>
+                            ),
+                          }}
+                          sx={{
+                            '& .MuiOutlinedInput-root': {
+                              borderRadius: 1,
+                              bgcolor: '#f8f9fa',
+                              '& fieldset': {
+                                borderColor: '#e5e7eb',
+                              },
+                              '&.Mui-disabled': {
+                                bgcolor: '#f8f9fa',
+                                color: '#333333',
+                                WebkitTextFillColor: '#333333',
+                              },
+                            },
+                          }}
+                        />
+                      </Box>
+                    )}
+
+                    {/* Edit Key */}
+                    {editingEncryptionKey && (
+                      <Box>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: '#666666',
+                            fontSize: '0.75rem',
+                            mb: 1,
+                            fontWeight: 500,
+                          }}
+                        >
+                          Nouvelle clé de chiffrement
+                        </Typography>
+                        <TextField
+                          fullWidth
+                          value={newEncryptionKey}
+                          onChange={(e) => setNewEncryptionKey(e.target.value)}
+                          type="password"
+                          placeholder="Entrez votre nouvelle clé"
+                          size="small"
+                          InputProps={{
+                            startAdornment: (
+                              <InputAdornment position="start">
+                                <KeyIcon fontSize="small" sx={{ color: '#666666' }} />
+                              </InputAdornment>
+                            ),
+                            endAdornment: (
+                              <InputAdornment position="end">
+                                <Button
+                                  onClick={() => {
+                                    setEditingEncryptionKey(false)
+                                    setNewEncryptionKey('')
+                                  }}
+                                  size="small"
+                                  sx={{ color: '#666666', mr: 1, textTransform: 'none' }}
+                                >
+                                  Annuler
+                                </Button>
+                                <IconButton
+                                  onClick={handleSaveEncryptionKey}
+                                  edge="end"
+                                  size="small"
+                                  disabled={!newEncryptionKey || newEncryptionKey.trim() === '' || savingEncryptionKey}
+                                  sx={{ color: '#3b82f6' }}
+                                >
+                                  {savingEncryptionKey ? <CircularProgress size={20} /> : <SaveKeyIcon />}
+                                </IconButton>
+                              </InputAdornment>
+                            ),
+                          }}
+                          sx={{
+                            mb: 2,
+                            '& .MuiOutlinedInput-root': {
+                              borderRadius: 1,
+                              bgcolor: '#ffffff',
+                              '& fieldset': {
+                                borderColor: '#e5e7eb',
+                              },
+                              '&:hover fieldset': {
+                                borderColor: '#d1d5db',
+                              },
+                              '&.Mui-focused fieldset': {
+                                borderColor: '#3b82f6',
+                              },
+                            },
+                          }}
+                        />
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: '#666666',
+                            fontSize: '0.75rem',
+                          }}
+                        >
+                          Entrez une nouvelle clé pour remplacer la clé actuelle. Les données seront re-chiffrées avec la nouvelle clé.
+                        </Typography>
+                      </Box>
+                    )}
+
                   </Box>
                 )}
 
-                {/* Edit Key */}
-                {editingEncryptionKey && (
-                  <Box>
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: '#666666',
-                        fontSize: '0.75rem',
-                        mb: 1,
-                        fontWeight: 500,
-                      }}
-                    >
-                      Nouvelle clé de chiffrement
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      value={newEncryptionKey}
-                      onChange={(e) => setNewEncryptionKey(e.target.value)}
-                      type="password"
-                      placeholder="Entrez votre nouvelle clé"
-                      size="small"
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <KeyIcon fontSize="small" sx={{ color: '#666666' }} />
-                          </InputAdornment>
-                        ),
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <Button
-                              onClick={() => {
-                                setEditingEncryptionKey(false)
-                                setNewEncryptionKey('')
-                              }}
-                              size="small"
-                              sx={{ color: '#666666', mr: 1, textTransform: 'none' }}
-                            >
-                              Annuler
-                            </Button>
-                            <IconButton
-                              onClick={handleSaveEncryptionKey}
-                              edge="end"
-                              size="small"
-                              disabled={!newEncryptionKey || newEncryptionKey.trim() === '' || savingEncryptionKey}
-                              sx={{ color: '#3b82f6' }}
-                            >
-                              {savingEncryptionKey ? <CircularProgress size={20} /> : <SaveKeyIcon />}
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                      sx={{
-                        mb: 2,
-                        '& .MuiOutlinedInput-root': {
-                          borderRadius: 1,
-                          bgcolor: '#ffffff',
-                          '& fieldset': {
-                            borderColor: '#e5e7eb',
-                          },
-                          '&:hover fieldset': {
-                            borderColor: '#d1d5db',
-                          },
-                          '&.Mui-focused fieldset': {
-                            borderColor: '#3b82f6',
-                          },
-                        },
-                      }}
-                    />
-                    <Typography
-                      variant="body2"
-                      sx={{
-                        color: '#666666',
-                        fontSize: '0.75rem',
-                      }}
-                    >
-                      Entrez une nouvelle clé pour remplacer la clé actuelle. Les données seront re-chiffrées avec la nouvelle clé.
-                    </Typography>
+                {/* Zone Dangereuse Tab */}
+                {activeTab === 4 && (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4, pt: 3, maxWidth: 800 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+                      <Box>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#333333', fontSize: '0.875rem' }}>
+                          Réinitialiser la base locale
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: '#666666', fontSize: '0.75rem' }}>
+                          Supprime toutes les factures et l'historique local. Cette action est irréversible.
+                        </Typography>
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        onClick={() => setResetDbModalOpen(true)}
+                        // startIcon={<WarningIcon />}
+                        sx={{
+                          textTransform: 'none',
+                          fontWeight: 600,
+                          color: '#ef4444',
+                          borderColor: '#ef4444',
+                          width: 220,
+                          '&:hover': {
+                            borderColor: '#dc2626',
+                            bgcolor: '#fef2f2'
+                          }
+                        }}
+                      >
+                        Réinitialiser la base locale
+                      </Button>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+                      <Box>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#333333', fontSize: '0.875rem' }}>
+                          Réinitialiser la configuration
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: '#666666', fontSize: '0.75rem' }}>
+                          Réinitialise tous les paramètres de l'application (ERP, API, etc.) à leurs valeurs par défaut.
+                        </Typography>
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        onClick={handleResetStore}
+                        // startIcon={<RefreshIcon />}
+                        sx={{
+                          textTransform: 'none',
+                          fontWeight: 600,
+                          color: '#ef4444',
+                          borderColor: '#ef4444',
+                          width: 220,
+                          '&:hover': {
+                            borderColor: '#dc2626',
+                            bgcolor: '#fef2f2'
+                          }
+                        }}
+                      >
+                        Réinitialiser la config
+                      </Button>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+                      <Box>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#333333', fontSize: '0.875rem' }}>
+                          Remettre le logiciel à zéro
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: '#666666', fontSize: '0.75rem' }}>
+                          Supprime absolument tout (configs, DB, fichiers) et réinitialise l'application.
+                        </Typography>
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        onClick={() => setDangerModal({ open: true, type: 'factory-reset' })}
+                        sx={{
+                          textTransform: 'none',
+                          fontWeight: 600,
+                          color: '#ef4444',
+                          borderColor: '#ef4444',
+                          width: 220,
+                          '&:hover': {
+                            borderColor: '#dc2626',
+                            bgcolor: '#fef2f2'
+                          }
+                        }}
+                      >
+                        Remise à zéro complète
+                      </Button>
+                    </Box>
                   </Box>
                 )}
-
-              </Box>
-            )}
               </>
             )}
           </Box>
 
-          {/* Actions globales (Enregistrer / Tester connexion / Éditer) - Visible sur tous les onglets sauf Sécurité */}
-          {!isLocked && activeTab !== 3 && (
+          {/* Actions globales (Enregistrer / Tester connexion / Éditer) - Visible sur tous les onglets sauf Sécurité et Zone dangereuse */}
+          {!isLocked && activeTab !== 3 && activeTab !== 4 && (
             <Box
               sx={{
                 borderTop: '1px solid #e5e7eb',
@@ -1805,11 +1905,11 @@ export default function Template3ConfigPage() {
                 bgcolor: '#ffffff',
               }}
             >
-                <Button
-                  variant="contained"
-                  startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
-                  onClick={() => handleOpenConfirm('save')}
-                  disabled={!editMode || saving}
+              <Button
+                variant="contained"
+                startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <SaveIcon />}
+                onClick={() => handleOpenConfirm('save')}
+                disabled={!editMode || saving}
                 size="small"
                 sx={{
                   textTransform: 'none',
@@ -1829,12 +1929,12 @@ export default function Template3ConfigPage() {
                 }}
               >
                 {saving ? 'Enregistrement...' : 'Enregistrer'}
-                </Button>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={editMode}
-                      onChange={(e) => setEditMode(e.target.checked)}
+              </Button>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={editMode}
+                    onChange={(e) => setEditMode(e.target.checked)}
                     sx={{
                       '& .MuiSwitch-switchBase.Mui-checked': {
                         color: '#3b82f6',
@@ -1869,22 +1969,28 @@ export default function Template3ConfigPage() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: '1px solid #e0f2fe',
+            bgcolor: '#f0f9ff',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            {/* <DownloadConfigIcon sx={{ color: '#3b82f6', fontSize: 24 }} /> */}
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <DownloadConfigIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#0369a1' }}>
               Importer la configuration
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem', mb: 3 }}>
-            Fichier sélectionné : {importFilePath ? importFilePath.split(/[/\\]/).pop() : 'Aucun'}
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#64748b', fontSize: '0.875rem', mb: 3 }}>
+            Fichier sélectionné : <Box component="span" sx={{ fontWeight: 600, color: '#1e293b' }}>{importFilePath ? importFilePath.split(/[/\\]/).pop() : 'Aucun'}</Box>
           </DialogContentText>
           <TextField
             fullWidth
@@ -1898,44 +2004,41 @@ export default function Template3ConfigPage() {
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <KeyIcon fontSize="small" sx={{ color: '#666666' }} />
+                  <KeyIcon fontSize="small" sx={{ color: '#64748b' }} />
                 </InputAdornment>
               ),
             }}
             sx={{
               mb: 2,
               '& .MuiOutlinedInput-root': {
-                borderRadius: 1,
+                borderRadius: 1.5,
                 bgcolor: '#ffffff',
-                '& fieldset': {
-                  borderColor: '#e5e7eb',
-                },
-                '&:hover fieldset': {
-                  borderColor: '#d1d5db',
-                },
-                '&.Mui-focused fieldset': {
-                  borderColor: '#3b82f6',
-                },
               },
             }}
           />
-          <DialogContentText sx={{ color: '#666666', fontSize: '0.75rem' }}>
+          <Typography variant="caption" sx={{ color: '#64748b', display: 'block' }}>
             Le fichier de configuration est chiffré. Entrez la clé de chiffrement pour le décrypter.
-          </DialogContentText>
+          </Typography>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             onClick={() => {
               setImportModalOpen(false)
               setImportFilePath(null)
               setImportEncryptionKey('')
             }}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -1947,6 +2050,9 @@ export default function Template3ConfigPage() {
             startIcon={importing ? <CircularProgress size={20} color="inherit" /> : <DownloadConfigIcon />}
             sx={{
               textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               bgcolor: '#3b82f6',
               color: 'white',
               '&:hover': {
@@ -1961,42 +2067,163 @@ export default function Template3ConfigPage() {
             {importing ? 'Importation...' : 'Importer'}
           </Button>
         </DialogActions>
-        </Dialog>
-        <Dialog open={schemaModal.open} onClose={() => setSchemaModal({ open: false })} maxWidth="md" fullWidth>
-          <DialogTitle>Schéma SQL détecté</DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" sx={{ mb: 1 }}>Table entête probable: {schemaModal.header || '-'}</Typography>
-            <Typography variant="body2" sx={{ mb: 2 }}>Table lignes probable: {schemaModal.lines || '-'}</Typography>
-            <Typography variant="body2" sx={{ mb: 1 }}>Champs de liaison possibles (entête → lignes):</Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-              {(schemaModal.relationCandidates || []).slice(0, 30).map((t) => (
-                <Chip key={t} label={t} size="small" />
-              ))}
-              {(schemaModal.relationCandidates || []).length === 0 && <Chip label="Aucun trouvé" size="small" />}
-            </Box>
-            <Typography variant="body2" sx={{ mb: 1 }}>Champs entête:</Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-              {(schemaModal.headerColumns || []).slice(0, 80).map((c) => (
-                <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" />
-              ))}
-            </Box>
-            <Typography variant="body2" sx={{ mb: 1 }}>Champs lignes:</Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-              {(schemaModal.lineColumns || []).slice(0, 80).map((c) => (
-                <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" />
-              ))}
-            </Box>
-            <Typography variant="body2" sx={{ mb: 1 }}>Tables candidates:</Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-              {(schemaModal.tables || []).slice(0, 50).map((t) => (
-                <Chip key={t} label={t} size="small" />
-              ))}
-            </Box>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setSchemaModal({ open: false })} sx={{ textTransform: 'none' }}>Fermer</Button>
-          </DialogActions>
-        </Dialog>
+      </Dialog>
+
+      {/* Danger Confirmation Modal */}
+      <Dialog
+        open={dangerModal.open}
+        onClose={() => !performingDangerAction && setDangerModal({ open: false, type: null })}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
+          },
+        }}
+      >
+        <DialogTitle sx={{ borderBottom: '1px solid #fee2e2', bgcolor: '#fef2f2', py: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <WarningIcon sx={{ color: '#ef4444' }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#b91c1c' }}>
+              Confirmation requise
+            </Typography>
+          </Box>
+        </DialogTitle>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#333333', fontWeight: 500, mb: 1 }}>
+            Êtes-vous sûr de vouloir continuer ?
+          </DialogContentText>
+          <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem' }}>
+            {dangerModal.type === 'reset-db'
+              ? 'Toutes les données de facturation locales seront définitivement supprimées. Cette opération ne peut pas être annulée.'
+              : dangerModal.type === 'reset-config'
+                ? 'Tous les paramètres de configuration (ERP, base de données, clé API) seront réinitialisés à leurs valeurs par défaut. Cette action est irréversible.'
+                : 'Tous les paramètres de l\'application, la base de données locale et les fichiers téléchargés seront supprimés. Vous serez déconnecté et l\'application sera réinitialisée à son état initial.'
+            }
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
+          <Button
+            onClick={() => setDangerModal({ open: false, type: null })}
+            disabled={performingDangerAction}
+            variant="outlined"
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
+              '&:hover': {
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
+            }}
+          >
+            Annuler
+          </Button>
+          <Button
+            onClick={handlePerformDangerAction}
+            variant="contained"
+            disabled={performingDangerAction}
+            startIcon={performingDangerAction ? <CircularProgress size={18} color="inherit" /> : null}
+            sx={{
+              textTransform: 'none',
+              bgcolor: '#ef4444',
+              color: 'white',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              '&:hover': {
+                bgcolor: '#dc2626',
+              },
+              '&:disabled': {
+                bgcolor: '#fca5a5',
+                color: 'white',
+              },
+            }}
+          >
+            {performingDangerAction ? 'Opération en cours...' : 'Confirmer'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={schemaModal.open}
+        onClose={() => setSchemaModal({ open: false })}
+        maxWidth="md"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
+          },
+        }}
+      >
+        <DialogTitle sx={{ borderBottom: '1px solid #e0f2fe', bgcolor: '#f0f9ff', py: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <StorageIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#0369a1' }}>
+              Schéma SQL détecté
+            </Typography>
+          </Box>
+        </DialogTitle>
+        <DialogContent sx={{ mt: 2 }}>
+          <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>Table entête probable: {schemaModal.header || '-'}</Typography>
+          <Typography variant="body2" sx={{ mb: 2, fontWeight: 500 }}>Table lignes probable: {schemaModal.lines || '-'}</Typography>
+
+          <Divider sx={{ my: 2 }} />
+
+          <Typography variant="subtitle2" sx={{ mb: 1, color: '#0369a1', fontWeight: 600 }}>Champs de liaison possibles (entête → lignes):</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            {(schemaModal.relationCandidates || []).slice(0, 30).map((t) => (
+              <Chip key={t} label={t} size="small" variant="outlined" sx={{ borderColor: '#bae6fd', color: '#0369a1' }} />
+            ))}
+            {(schemaModal.relationCandidates || []).length === 0 && <Chip label="Aucun trouvé" size="small" variant="outlined" />}
+          </Box>
+
+          <Typography variant="subtitle2" sx={{ mb: 1, color: '#0369a1', fontWeight: 600 }}>Champs entête:</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            {(schemaModal.headerColumns || []).slice(0, 80).map((c) => (
+              <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" variant="outlined" />
+            ))}
+          </Box>
+
+          <Typography variant="subtitle2" sx={{ mb: 1, color: '#0369a1', fontWeight: 600 }}>Champs lignes:</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            {(schemaModal.lineColumns || []).slice(0, 80).map((c) => (
+              <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" variant="outlined" />
+            ))}
+          </Box>
+
+          <Typography variant="subtitle2" sx={{ mb: 1, color: '#0369a1', fontWeight: 600 }}>Tables candidates:</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            {(schemaModal.tables || []).slice(0, 50).map((t) => (
+              <Chip key={t} label={t} size="small" variant="outlined" />
+            ))}
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1 }}>
+          <Button
+            onClick={() => setSchemaModal({ open: false })}
+            variant="outlined"
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
+              '&:hover': {
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
+            }}
+          >
+            Fermer
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Required Config Modal */}
       <Dialog
@@ -2004,32 +2231,65 @@ export default function Template3ConfigPage() {
         onClose={() => setRequiredConfigModal({ open: false, missing: [], erpName: '' })}
         maxWidth="sm"
         fullWidth
-        PaperProps={{ sx: { borderRadius: 1 } }}
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
+          },
+        }}
       >
-        <DialogTitle>
+        <DialogTitle sx={{ borderBottom: '1px solid #ffedd5', bgcolor: '#fff7ed', py: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <InfoIcon sx={{ color: '#f59e0b' }} />
-            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+            <InfoIcon sx={{ color: '#d97706', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#9a3412' }}>
               Configuration requise
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#333333', fontWeight: 500, mb: 1 }}>
+            Paramètres manquants
+          </DialogContentText>
+          <DialogContentText sx={{ mb: 2, color: '#666666', fontSize: '0.875rem' }}>
             Complétez les paramètres obligatoires pour {requiredConfigModal.erpName}:
           </DialogContentText>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             {requiredConfigModal.missing.map((label) => (
-              <Chip key={label} label={label} color="warning" variant="outlined" size="small" />
+              <Chip key={label} label={label} variant="outlined" size="small" sx={{ borderColor: '#fed7aa', color: '#9a3412', bgcolor: '#fffaf5' }} />
             ))}
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setRequiredConfigModal({ open: false, missing: [], erpName: '' })} sx={{ textTransform: 'none' }}>Fermer</Button>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
+          <Button
+            onClick={() => setRequiredConfigModal({ open: false, missing: [], erpName: '' })}
+            variant="outlined"
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
+              '&:hover': {
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
+            }}
+          >
+            Fermer
+          </Button>
           <Button
             variant="contained"
             onClick={() => { setRequiredConfigModal({ open: false, missing: [], erpName: '' }); setActiveTab(1) }}
-            sx={{ textTransform: 'none', bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' } }}
+            sx={{
+              textTransform: 'none',
+              bgcolor: '#3b82f6',
+              color: 'white',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              '&:hover': { bgcolor: '#2563eb' }
+            }}
           >
             Aller à Base de données
           </Button>
@@ -2047,20 +2307,23 @@ export default function Template3ConfigPage() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle sx={{ borderBottom: '1px solid #e0f2fe', bgcolor: '#f0f9ff', py: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <DownloadConfigIcon sx={{ color: '#3b82f6', fontSize: 24 }} />
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <UploadIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#0369a1' }}>
               Exporter la configuration
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#333333', fontWeight: 500, mb: 1 }}>
+            Sécuriser l'exportation
+          </DialogContentText>
           <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem', mb: 3 }}>
             Entrez une clé de chiffrement pour sécuriser votre fichier de configuration.
           </DialogContentText>
@@ -2102,18 +2365,24 @@ export default function Template3ConfigPage() {
             Conservez cette clé en lieu sûr. Vous en aurez besoin pour importer ce fichier.
           </DialogContentText>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
           <Button
             onClick={() => {
               setExportModalOpen(false)
               setExportEncryptionKey('')
             }}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -2122,11 +2391,14 @@ export default function Template3ConfigPage() {
             onClick={handleConfirmExport}
             variant="contained"
             disabled={!exportEncryptionKey || exportEncryptionKey.trim() === '' || exporting}
-            startIcon={exporting ? <CircularProgress size={20} color="inherit" /> : <DownloadConfigIcon />}
+            startIcon={exporting ? <CircularProgress size={20} color="inherit" /> : <UploadIcon />}
             sx={{
               textTransform: 'none',
               bgcolor: '#3b82f6',
               color: 'white',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               '&:hover': {
                 bgcolor: '#2563eb',
               },
@@ -2148,28 +2420,43 @@ export default function Template3ConfigPage() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle sx={{ borderBottom: '1px solid #fee2e2', bgcolor: '#fef2f2', py: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <WarningIcon sx={{ color: '#ef4444', fontSize: 24 }} />
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#b91c1c' }}>
               Réinitialiser la base locale
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#333333', fontWeight: 500, mb: 1 }}>
+            Confirmation requise
+          </DialogContentText>
           <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem', mb: 3 }}>
-            Cette action va vider la base SQLite locale. Cette opération est irréversible.
+            Cette action va vider la base de données locale. Cette opération est irréversible.
           </DialogContentText>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
           <Button
             onClick={() => setResetDbModalOpen(false)}
-            sx={{ textTransform: 'none', color: '#666666', '&:hover': { bgcolor: '#f5f5f5' } }}
+            variant="outlined"
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
+              '&:hover': {
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
+            }}
           >
             Annuler
           </Button>
@@ -2178,9 +2465,18 @@ export default function Template3ConfigPage() {
             variant="contained"
             startIcon={clearingDb ? <CircularProgress size={20} color="inherit" /> : <RefreshIcon />}
             disabled={clearingDb}
-            sx={{ textTransform: 'none', bgcolor: '#ef4444', color: 'white', '&:hover': { bgcolor: '#dc2626' } }}
+            sx={{
+              textTransform: 'none',
+              bgcolor: '#ef4444',
+              color: 'white',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              '&:hover': { bgcolor: '#dc2626' },
+              '&:disabled': { bgcolor: '#fca5a5', color: 'white' }
+            }}
           >
-            Confirmer
+            {clearingDb ? 'Réinitialisation...' : 'Confirmer'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -2193,34 +2489,43 @@ export default function Template3ConfigPage() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle sx={{ borderBottom: '1px solid #e0f2fe', bgcolor: '#f0f9ff', py: 2 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <InfoIcon sx={{ color: '#3b82f6', fontSize: 24 }} />
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <InfoIcon sx={{ color: '#0369a1', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#0369a1' }}>
               Enregistrer la configuration
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#333333', fontWeight: 500, mb: 1 }}>
+            Confirmer l'enregistrement
+          </DialogContentText>
           <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem' }}>
             Êtes-vous sûr de vouloir enregistrer ces paramètres ?
           </DialogContentText>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1 }}>
           <Button
             onClick={handleCloseConfirm}
             disabled={saving}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -2233,6 +2538,9 @@ export default function Template3ConfigPage() {
               textTransform: 'none',
               bgcolor: '#3b82f6',
               color: 'white',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               '&:hover': {
                 bgcolor: '#2563eb',
               },
@@ -2241,7 +2549,7 @@ export default function Template3ConfigPage() {
                 color: '#9ca3af',
               },
             }}
-            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : null}
+            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
           >
             {saving ? 'Enregistrement...' : 'Enregistrer'}
           </Button>

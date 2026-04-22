@@ -1184,6 +1184,10 @@ ipcMain.handle('export-sqlite-db', async () => {
         if (fs.existsSync(downloadsDir)) {
           fs.rmSync(downloadsDir, { recursive: true, force: true })
         }
+        const stickersDir = path.join(app.getPath('documents'), 'FNE', 'STICKERS')
+        if (fs.existsSync(stickersDir)) {
+          fs.rmSync(stickersDir, { recursive: true, force: true })
+        }
         const fneDir = path.join(app.getPath('documents'), 'FNE')
         try {
           const items = fs.existsSync(fneDir) ? fs.readdirSync(fneDir) : []
@@ -1194,7 +1198,40 @@ ipcMain.handle('export-sqlite-db', async () => {
       } catch {}
       return { ok: true }
     } catch (err: any) {
-      return { ok: false, message: err?.message || String(err) }
+      return { ok: false, error: formatError(err) }
+    }
+  })
+
+  ipcMain.handle('factory-reset', async () => {
+    try {
+      // 1. Reset Store (configs & encryption keys)
+      await resetStore()
+      
+      // 2. Reset DB (SQLite)
+      forceResetDB()
+      
+      // 3. Delete all local files in Documents/FNE
+      try {
+        const fneDir = path.join(app.getPath('documents'), 'FNE')
+        if (fs.existsSync(fneDir)) {
+          fs.rmSync(fneDir, { recursive: true, force: true })
+        }
+      } catch {}
+      
+      // 4. Delete temp preview files
+      try {
+        const tmpDir = app.getPath('temp')
+        const items = fs.readdirSync(tmpDir)
+        for (const item of items) {
+          if (item.startsWith('sticker_preview_')) {
+            try { fs.unlinkSync(path.join(tmpDir, item)) } catch {}
+          }
+        }
+      } catch {}
+
+      return { ok: true }
+    } catch (err: any) {
+      return { ok: false, error: formatError(err) }
     }
   })
 

@@ -186,9 +186,9 @@ export default function LicencePage() {
                     </Box>
                   </Stack>
                   
-                  <Divider sx={{ my: 3 }} />
+                  {/* <Divider sx={{ my: 3 }} /> */}
                   
-                  <Box sx={{ mb: 2 }}>
+                  {/* <Box sx={{ mb: 2 }}>
                     <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 1, fontWeight: 600 }}>INCLUS DANS L'OFFRE</Typography>
                     <Stack spacing={1}>
                       {['Mises à jour gratuites', 'Support prioritaire', 'Certifications illimitées'].map((feature, idx) => (
@@ -198,7 +198,7 @@ export default function LicencePage() {
                         </Box>
                       ))}
                     </Stack>
-                  </Box>
+                  </Box> */}
                 </CardContent>
                 
                 <Box sx={{ p: 2, pt: 0 }}>

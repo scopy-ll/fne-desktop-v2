@@ -966,55 +966,57 @@ export default function WorkstationsPage() {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: confirmModal.action === 'delete' ? '1px solid #fee2e2' : '1px solid #e0f2fe',
+            bgcolor: confirmModal.action === 'delete' ? '#fef2f2' : '#f0f9ff',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Box
-              sx={{
-                width: 40,
-                height: 40,
-                borderRadius: 1,
-                bgcolor: confirmModal.action === 'delete' ? '#fee2e2' : '#eff6ff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {confirmModal.action === 'save' ? <SaveIcon sx={{ color: '#3b82f6', fontSize: 24 }} /> :
-                confirmModal.action === 'delete' ? <WarningIcon sx={{ color: '#dc2626', fontSize: 24 }} /> :
-                  confirmModal.action === 'reset' ? <KeyIcon sx={{ color: '#3b82f6', fontSize: 24 }} /> :
-                    <InfoIcon sx={{ color: '#3b82f6', fontSize: 24 }} />}
-            </Box>
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            {confirmModal.action === 'save' ? <SaveIcon sx={{ color: '#0369a1', fontSize: 24 }} /> :
+              confirmModal.action === 'delete' ? <WarningIcon sx={{ color: '#ef4444', fontSize: 24 }} /> :
+                confirmModal.action === 'reset' ? <KeyIcon sx={{ color: '#0369a1', fontSize: 24 }} /> :
+                  <InfoIcon sx={{ color: '#0369a1', fontSize: 24 }} />}
+            <Typography variant="h6" sx={{ fontWeight: 600, color: confirmModal.action === 'delete' ? '#b91c1c' : '#0369a1' }}>
               {confirmModal.action === 'save' ? 'Enregistrer les paramètres' :
                 confirmModal.action === 'delete' ? 'Supprimer le poste' :
                   confirmModal.action === 'reset' ? 'Réinitialiser le mot de passe' : 'Confirmer'}
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mb: 2, p: 2, bgcolor: '#f8fafc', borderRadius: 1, border: '1px solid #e5e7eb' }}>
-            <Typography variant="body2" sx={{ color: '#374151' }}>
+        <DialogContent sx={{ mt: 2 }}>
+          <Box sx={{ mb: 2, p: 2, bgcolor: '#f8fafc', borderRadius: 1.5, border: '1px solid #e2e8f0' }}>
+            <Typography variant="body2" sx={{ color: '#334155', fontWeight: 500 }}>
               {confirmModal.action === 'save' ? 'Enregistrer les paramètres du poste ?' :
                 confirmModal.action === 'delete' ? 'Cette action est irréversible. Supprimer ce poste de travail ?' :
                   confirmModal.action === 'reset' ? 'Réinitialiser le mot de passe de ce poste ?' : ''}
             </Typography>
           </Box>
-          <Typography variant="body2" sx={{ color: '#6b7280' }}>
+          <Typography variant="body2" sx={{ color: '#64748b' }}>
             Veuillez confirmer pour continuer.
           </Typography>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             onClick={() => setConfirmModal({ open: false, action: null })}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
-              '&:hover': { bgcolor: '#f5f5f5' },
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
+              '&:hover': {
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -1064,12 +1066,16 @@ export default function WorkstationsPage() {
               setConfirmModal({ open: false, action: null })
             }}
             variant="contained"
+            disabled={busy}
             sx={{
               textTransform: 'none',
-              borderRadius: 1,
-              bgcolor: '#3b82f6',
-              color: '#ffffff',
-              '&:hover': { bgcolor: '#2563eb' },
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              bgcolor: confirmModal.action === 'delete' ? '#ef4444' : '#3b82f6',
+              '&:hover': {
+                bgcolor: confirmModal.action === 'delete' ? '#dc2626' : '#2563eb'
+              }
             }}
           >
             Confirmer

@@ -153,6 +153,13 @@ export async function resetStore(): Promise<{ ok: boolean; message?: string }> {
       console.warn('Failed to delete key from keytar', err)
     }
 
+    // Remove device UID from keytar
+    try {
+      await keytar.deletePassword(SERVICE, DEVICE_ACCOUNT)
+    } catch (err) {
+      console.warn('Failed to delete device UID from keytar', err)
+    }
+
     return { ok: true, message: 'Store réinitialisé avec succès' }
   } catch (err: any) {
     return { ok: false, message: err?.message || String(err) }

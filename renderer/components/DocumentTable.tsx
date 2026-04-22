@@ -854,19 +854,25 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: confirmModal.action === 'delete' ? '1px solid #fee2e2' : '1px solid #e0f2fe',
+            bgcolor: confirmModal.action === 'delete' ? '#fef2f2' : '#f0f9ff',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             {confirmModal.action === 'delete' ? (
               <ErrorIcon sx={{ color: '#ef4444', fontSize: 24 }} />
             ) : (
-              <WarningIcon sx={{ color: '#f59e0b', fontSize: 24 }} />
+              <WarningIcon sx={{ color: '#0369a1', fontSize: 24 }} />
             )}
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, color: confirmModal.action === 'delete' ? '#b91c1c' : '#0369a1' }}>
               {confirmModal.action === 'certify'
                 ? 'Certifier la facture'
                 : confirmModal.action === 'delete'
@@ -875,19 +881,25 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent sx={{ mt: 2 }}>
           {getConfirmContent()}
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             onClick={handleCloseConfirm}
             disabled={actionLoading}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -898,6 +910,9 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
             disabled={actionLoading}
             sx={{
               textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               bgcolor: confirmModal.action === 'delete' ? '#ef4444' : '#3b82f6',
               color: 'white',
               '&:hover': {
@@ -1187,7 +1202,8 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
           sx: {
             height: '90vh',
             maxHeight: '90vh',
-            borderRadius: 0.5,
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
@@ -1196,8 +1212,10 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderBottom: '1px solid #e5e7eb',
-            pb: 1.5,
+            borderBottom: '1px solid #e2e8f0',
+            bgcolor: '#f8fafc',
+            py: 2,
+            px: 3
           }}
         >
           <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b' }}>
@@ -1205,44 +1223,49 @@ const DocumentTable = forwardRef<DocumentTableRef, DocumentTableProps>(({
           </Typography>
           <IconButton
             onClick={handleClosePreview}
+            size="small"
             sx={{
               color: '#64748b',
               '&:hover': {
                 bgcolor: '#f1f5f9',
-              },
+                color: '#1e293b'
+              }
             }}
           >
             <CloseIcon />
           </IconButton>
         </DialogTitle>
-        <DialogContent sx={{ p: 0, height: '100%', overflow: 'hidden' }}>
+        <DialogContent sx={{ p: 0, bgcolor: '#f1f5f9', height: '100%', overflow: 'hidden' }}>
           {previewUrl ? (
-            <Box
-              component="iframe"
+            <iframe
               src={previewUrl}
-              sx={{
-                width: '100%',
-                height: '100%',
-                border: 'none',
-                display: 'block',
-              }}
+              style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+              title="Certification Preview"
             />
           ) : (
-            <Box
-              sx={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                height: '100%',
-                p: 3,
-              }}
-            >
-              <Typography variant="body2" sx={{ color: '#64748b' }}>
-                Chargement de l'aperçu...
-              </Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+              <CircularProgress />
             </Box>
           )}
         </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #e2e8f0', bgcolor: '#f8fafc' }}>
+          <Button
+            onClick={handleClosePreview}
+            variant="contained"
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 4,
+              bgcolor: '#3b82f6',
+              '&:hover': {
+                bgcolor: '#2563eb'
+              }
+            }}
+          >
+            Fermer
+          </Button>
+        </DialogActions>
       </Dialog>
     </Box>
   )

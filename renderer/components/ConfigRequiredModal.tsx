@@ -108,7 +108,7 @@ export default function ConfigRequiredModal() {
   }
 
   const fields = [
-    { label: 'Connecteur ERP', value: config?.connectorId, required: true },
+    { label: 'Connecteur systeme de facturation', value: config?.connectorId, required: true },
     ...getConnectionFields(),
     { label: 'Clé API (FNE)', value: config?.apiKey, required: true },
     { label: 'Point de Vente', value: config?.pointOfSale, required: true },
@@ -124,84 +124,85 @@ export default function ConfigRequiredModal() {
       fullWidth
       disableEscapeKeyDown
       PaperProps={{
-        sx: { borderRadius: 1 }
+        sx: {
+          borderRadius: 2,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
+        },
       }}
     >
-      <DialogTitle sx={{ textAlign: 'center', pt: 4 }}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          <Box
-            sx={{
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              bgcolor: '#fee2e2',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              mb: 2,
-            }}
-          >
-            <SettingsIcon sx={{ fontSize: 32, color: '#ef4444' }} />
-          </Box>
-          <Typography variant="h5" component="div" fontWeight="bold">
+      <DialogTitle sx={{ borderBottom: '1px solid #ffedd5', bgcolor: '#fff7ed', py: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <SettingsIcon sx={{ color: '#d97706', fontSize: 24 }} />
+          <Typography variant="h6" sx={{ fontWeight: 600, color: '#9a3412' }}>
             Configuration Requise
           </Typography>
         </Box>
       </DialogTitle>
       
-      <DialogContent sx={{ px: 4, pb: 4 }}>
-        <Typography variant="body1" align="center" color="text.secondary" paragraph sx={{ mb: 3 }}>
-          L'application nécessite une configuration initiale pour fonctionner.
+      <DialogContent sx={{ mt: 2, px: 4, pb: 4 }}>
+        <Typography variant="body1" color="text.secondary" paragraph sx={{ mb: 3 }}>
+          L'application nécessite une configuration initiale pour fonctionner correctement.
           <br />
           {missingCount > 0 
-            ? `${missingCount} paramètre(s) manquant(s).` 
-            : 'Veuillez vérifier votre configuration.'}
+            ? `${missingCount} paramètre(s) manquant(s) à renseigner.` 
+            : 'Veuillez vérifier les paramètres suivants :'}
         </Typography>
 
-        <Box sx={{ mt: 2 }}>
+        <Box sx={{ mt: 2, bgcolor: '#f8fafc', borderRadius: 2, p: 2, border: '1px solid #e2e8f0' }}>
           <List disablePadding>
-            {fields.map((field) => {
+            {fields.map((field, index) => {
               const isOk = getStatus(field.value)
               return (
-                <ListItem 
-                  key={field.label} 
-                  sx={{ 
-                    py: 1, 
-                    display: 'flex', 
-                    justifyContent: 'space-between', 
-                    alignItems: 'center',
-                    px: 0
-                  }}
-                >
-                  <Typography variant="body1" fontWeight={500}>
-                    {field.label}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    {isOk ? (
-                      <CheckCircleIcon color="success" />
-                    ) : (
-                      <CancelIcon color="error" />
-                    )}
-                  </Box>
-                </ListItem>
+                <React.Fragment key={field.label}>
+                  <ListItem 
+                    sx={{ 
+                      py: 1, 
+                      display: 'flex', 
+                      justifyContent: 'space-between', 
+                      alignItems: 'center',
+                      px: 1
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ color: '#475569', fontWeight: 500 }}>
+                      {field.label}
+                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      {isOk ? (
+                        <CheckCircleIcon sx={{ fontSize: 20, color: '#10b981' }} />
+                      ) : (
+                        <CancelIcon sx={{ fontSize: 20, color: '#ef4444' }} />
+                      )}
+                    </Box>
+                  </ListItem>
+                  {index < fields.length - 1 && <Divider sx={{ borderColor: '#e2e8f0', opacity: 0.6 }} />}
+                </React.Fragment>
               )
             })}
           </List>
         </Box>
 
-        <Alert severity="info" sx={{ mt: 3, borderRadius: 1 }}>
+        <Alert severity="info" sx={{ mt: 3, borderRadius: 1.5, '& .MuiAlert-message': { fontSize: '0.875rem' } }}>
           Vous devez compléter la configuration pour accéder à toutes les fonctionnalités.
         </Alert>
       </DialogContent>
 
-      <DialogActions sx={{ px: 4, pb: 4, justifyContent: 'center' }}>
+      <DialogActions sx={{ px: 4, pb: 4, pt: 0 }}>
         <Button 
           onClick={handleGoToConfig} 
           variant="contained" 
           size="large"
           fullWidth
           endIcon={<ArrowForwardIcon />}
-          sx={{ bgcolor: '#4f46e5', '&:hover': { bgcolor: '#4338ca' } }}
+          sx={{ 
+            bgcolor: '#3b82f6', 
+            color: 'white',
+            fontWeight: 600,
+            borderRadius: 1.5,
+            textTransform: 'none',
+            py: 1.5,
+            '&:hover': { bgcolor: '#2563eb' },
+            boxShadow: 'none'
+          }}
         >
           Aller à la configuration
         </Button>

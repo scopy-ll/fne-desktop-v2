@@ -360,33 +360,45 @@ export default function Sidebar({ mobileOpen, onDrawerToggle }: SidebarProps) {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: '1px solid #fee2e2',
+            bgcolor: '#fef2f2',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <PowerIcon sx={{ color: '#ef4444', fontSize: 24 }} />
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#b91c1c' }}>
               Confirmer la déconnexion
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem' }}>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#64748b', fontSize: '0.875rem' }}>
             Êtes-vous sûr de vouloir vous déconnecter ?
           </DialogContentText>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             onClick={handleLogoutCancel}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -396,6 +408,9 @@ export default function Sidebar({ mobileOpen, onDrawerToggle }: SidebarProps) {
             variant="contained"
             sx={{
               textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               bgcolor: '#ef4444',
               color: 'white',
               '&:hover': {
@@ -415,36 +430,48 @@ export default function Sidebar({ mobileOpen, onDrawerToggle }: SidebarProps) {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 1,
-            boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
+            borderRadius: 2,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.08)',
           },
         }}
       >
-        <DialogTitle>
+        <DialogTitle
+          sx={{
+            borderBottom: '1px solid #ffedd5',
+            bgcolor: '#fff7ed',
+            py: 2
+          }}
+        >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <RestartAltIcon sx={{ color: '#f59e0b', fontSize: 24 }} />
-            <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
+            <RestartAltIcon sx={{ color: '#d97706', fontSize: 24 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600, color: '#9a3412' }}>
               Réinitialiser les données
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem' }}>
+        <DialogContent sx={{ mt: 2 }}>
+          <DialogContentText sx={{ color: '#64748b', fontSize: '0.875rem' }}>
             Êtes-vous sûr de vouloir réinitialiser les configurations et les données ?
             <br />
             Cela effacera toutes les configurations, les données locales, et relancera la synchronisation.
           </DialogContentText>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 3, gap: 1 }}>
           <Button
             onClick={handleResetCancel}
             disabled={isResetting}
+            variant="outlined"
             sx={{
               textTransform: 'none',
-              color: '#666666',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
+              borderColor: '#e2e8f0',
+              color: '#64748b',
               '&:hover': {
-                bgcolor: '#f5f5f5',
-              },
+                bgcolor: '#f8fafc',
+                borderColor: '#cbd5e1'
+              }
             }}
           >
             Annuler
@@ -455,6 +482,9 @@ export default function Sidebar({ mobileOpen, onDrawerToggle }: SidebarProps) {
             variant="contained"
             sx={{
               textTransform: 'none',
+              fontWeight: 600,
+              borderRadius: 1.5,
+              px: 3,
               bgcolor: '#f59e0b',
               color: 'white',
               '&:hover': {
