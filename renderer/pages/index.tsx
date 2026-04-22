@@ -10,34 +10,56 @@ import {
   MenuItem,
   FormControl,
   InputLabel,
-  CircularProgress,
   Card,
   CardHeader,
   CardContent,
   Divider,
-  LinearProgress,
   Skeleton,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
+  Popover,
+  IconButton,
+  LinearProgress,
+  Tooltip,
 } from '@mui/material'
 import {
   Error as ErrorIcon,
+  CalendarMonth as CalendarIcon,
+  ChevronLeft as ChevronLeftIcon,
+  ChevronRight as ChevronRightIcon,
+  Refresh as RefreshIcon,
+  ReceiptLong as ReceiptIcon,
+  Business as BusinessIcon,
+  Inventory as InventoryIcon,
+  Verified as VerifiedIcon,
+  ErrorOutline as ErrorCircleIcon,
 } from '@mui/icons-material'
-import { InvoiceItem } from '../lib/types'
+import { InvoiceItem, User } from '../lib/types'
 import { useToast } from '../components/ToastContext'
 import { getToken, sendForCertification, getUser } from '../lib/api'
+import { useAuth } from '../components/AuthContext'
 import DocumentTable, { DocumentTableRef } from '../components/DocumentTable'
 import { checkERPConfigCompleteness, formatOdooDatetime } from '../lib/utils'
 import { fetchInvoices, updateInvoiceRecord, syncInvoices } from '../lib/erpXmlRpc'
+import CompanyIdentity from '../components/CompanyIdentity'
+import PageHeader from '../components/PageHeader'
 
 
 export default function Template3Page() {
   const [searchQuery, setSearchQuery] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
   const [filterInvoiceType, setFilterInvoiceType] = useState('')
-  const [filterPeriod, setFilterPeriod] = useState('')
+  // const [filterPeriod, setFilterPeriod] = useState('') // Replaced by custom date filter
+  const [dateAnchorEl, setDateAnchorEl] = useState<HTMLButtonElement | null>(null)
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [calYear, setCalYear] = useState<number>(new Date().getFullYear())
+  const [calMonth, setCalMonth] = useState<number>(new Date().getMonth())
+  const [tempStart, setTempStart] = useState<Date | null>(null)
+  const [tempEnd, setTempEnd] = useState<Date | null>(null)
+
   const [filterPaymentMethod, setFilterPaymentMethod] = useState('')
   const [filterTemplate, setFilterTemplate] = useState('')
   const [documents, setDocuments] = useState<InvoiceItem[]>([])
@@ -47,21 +69,25 @@ export default function Template3Page() {
   const [errorMessage, setErrorMessage] = useState('')
   const documentTableRef = useRef<DocumentTableRef>(null)
   const showToast = useToast()
+  const { user: contextUser } = useAuth()
+  const [mounted, setMounted] = useState(false)
 
   const frLabel = (v: any) => {
     const s = String(v || '').toLowerCase()
     if (s === 'sale') return 'Vente'
-    if (s === 'purchase') return 'Achat'
-    if (s === 'cash') return 'Espèces'
-    if (s === 'bank_transfer' || s === 'transfer') return 'Virement'
-    if (s === 'card' || s === 'credit_card') return 'Carte bancaire'
+    if (s === 'purchase') return 'Avoir'
+    if (s === 'cash' || s === 'espece') return 'Espèces'
+    if (s === 'bank_transfer' || s === 'transfer' || s === 'virement') return 'Virement'
+    if (s === 'card' || s === 'credit_card' || s === 'carte') return 'Carte bancaire'
     if (s === 'cheque' || s === 'check') return 'Chèque'
     if (s === 'mobile_money' || s === 'mobilemoney') return 'Mobile money'
     if (s === 'term' || s === 'on_term' || s === 'a_terme') return 'A terme'
+    if (s === 'traite') return 'Traite'
     return String(v || '').toUpperCase()
   }
 
   useEffect(() => {
+    setMounted(true)
     const token = getToken()
     if (!token) {
       Router.push('/login')
@@ -141,6 +167,14 @@ export default function Template3Page() {
         showToast('Facture non trouvée', 'error')
         return
       }
+
+      // Check if already certified in DB (concurrency check)
+      const statusRes = await (window as any).ipc.invoke('get-record-status', id)
+      if (statusRes && statusRes.ok && statusRes.etat_certif) {
+        showToast('Cette facture a déjà été certifiée par un autre poste.', 'warning')
+        loadDocuments()
+        return
+      }
       // console.log('----DOC----', doc);
 
       const res = await sendForCertification(doc)
@@ -177,15 +211,24 @@ export default function Template3Page() {
 
       let success = 0
       let failed = 0
+      let alreadyCertifiedCount = 0
 
       for (const doc of toCertify as any) {
         try {
+          // Double check status before certification
+          const statusRes = await (window as any).ipc.invoke('get-record-status', doc.id)
+          if (statusRes && statusRes.ok && statusRes.etat_certif) {
+            alreadyCertifiedCount++
+            continue
+          }
+
           const res = await sendForCertification(doc)
           if (res && res.ok) {
             const user = getUser<any>()
             await updateInvoiceRecord(doc.id, {
               etat_certif: true,
               date_certif: formatOdooDatetime(new Date()),
+              token: res.data?.token,
               workstation_id: user?.id,
             })
             success++
@@ -203,8 +246,12 @@ export default function Template3Page() {
       // Clear selection after bulk operation
       setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)))
 
+      if (alreadyCertifiedCount > 0) {
+        showToast(`${alreadyCertifiedCount} factures ont été ignorées car déjà certifiées par un autre poste.`, 'warning')
+      }
+
       if (failed === 0) {
-        showToast(`Certification terminée: ${success}/${toCertify.length} réussies`, 'success')
+        showToast(`Certification terminée: ${success}/${toCertify.length - alreadyCertifiedCount} réussies`, 'success')
       } else {
         showToast(`Certification groupée: ${success} réussies, ${failed} échecs`, 'warning')
       }
@@ -215,54 +262,101 @@ export default function Template3Page() {
     }
   }
 
+  // Date filter handlers
+  const handleDateClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    setDateAnchorEl(event.currentTarget)
+    const base = startDate ? new Date(startDate) : new Date()
+    setCalYear(base.getFullYear())
+    setCalMonth(base.getMonth())
+    setTempStart(startDate ? new Date(startDate) : null)
+    setTempEnd(endDate ? new Date(endDate) : null)
+  }
+
+  const handleDateClose = () => {
+    setDateAnchorEl(null)
+  }
+
+  const resetToAll = () => {
+    setStartDate('')
+    setEndDate('')
+  }
+
+  function getMonthMatrix(year: number, month: number): Array<Date | null> {
+    const first = new Date(year, month, 1)
+    const firstWeekday = (first.getDay() + 6) % 7
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const cells: Array<Date | null> = []
+    for (let i = 0; i < firstWeekday; i++) cells.push(null)
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d))
+    while (cells.length % 7 !== 0) cells.push(null)
+    while (cells.length < 42) cells.push(null)
+    return cells
+  }
+
+  function withinRange(d: Date, s: Date | null, e: Date | null) {
+    if (!s || !e) return false
+    const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const ss = new Date(s.getFullYear(), s.getMonth(), s.getDate()).getTime()
+    const ee = new Date(e.getFullYear(), e.getMonth(), e.getDate()).getTime()
+    return dd >= ss && dd <= ee
+  }
+
+  function isSameDay(a: Date | null, b: Date | null) {
+    if (!a || !b) return false
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  }
+
+  const handlePrevMonth = () => {
+    const m = calMonth - 1
+    if (m < 0) {
+      setCalMonth(11)
+      setCalYear(calYear - 1)
+    } else {
+      setCalMonth(m)
+    }
+  }
+  const handleNextMonth = () => {
+    const m = calMonth + 1
+    if (m > 11) {
+      setCalMonth(0)
+      setCalYear(calYear + 1)
+    } else {
+      setCalMonth(m)
+    }
+  }
+  const handleDayClick = (d: Date) => {
+    if (!tempStart || (tempStart && tempEnd)) {
+      setTempStart(d)
+      setTempEnd(null)
+    } else {
+      const s = new Date(tempStart.getFullYear(), tempStart.getMonth(), tempStart.getDate())
+      const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+      if (dd.getTime() < s.getTime()) {
+        setTempStart(d)
+      } else {
+        setTempEnd(d)
+      }
+    }
+  }
+  const applyRange = () => {
+    if (!tempStart || !tempEnd) return
+    const toYMD = (dt: Date) => {
+      const y = dt.getFullYear()
+      const m = String(dt.getMonth() + 1).padStart(2, '0')
+      const d = String(dt.getDate()).padStart(2, '0')
+      return `${y}-${m}-${d}`
+    }
+    setStartDate(toYMD(tempStart))
+    setEndDate(toYMD(tempEnd))
+    handleDateClose()
+  }
+
   // Get unique values for filter options
   const uniqueInvoiceTypes = Array.from(new Set(documents.map((d) => d.invoiceType).filter(Boolean)))
   const uniquePaymentMethods = Array.from(new Set(documents.map((d) => d.paymentMethod).filter(Boolean)))
   const uniqueTemplates = Array.from(new Set(documents.map((d) => d.template).filter(Boolean)))
 
   // Filter documents based on search and filters
-  function parseCertifiedDate(doc: any): Date | null {
-    const raw =
-      doc.certifiedDate ||
-      doc.certified_date ||
-      doc.date_certif ||
-      doc.certifiedAt ||
-      null
-    if (!raw) return null
-    const d = new Date(raw)
-    return isNaN(d.getTime()) ? null : d
-  }
-  function isWithinPeriod(date: Date, period: string): boolean {
-    const now = new Date()
-    const start = new Date()
-    const end = new Date()
-    switch (period) {
-      case 'today':
-        start.setHours(0, 0, 0, 0)
-        end.setHours(23, 59, 59, 999)
-        break
-      case 'last_7_days':
-        end.setHours(23, 59, 59, 999)
-        start.setDate(end.getDate() - 6)
-        start.setHours(0, 0, 0, 0)
-        break
-      case 'this_month':
-        start.setDate(1)
-        start.setHours(0, 0, 0, 0)
-        end.setMonth(now.getMonth() + 1, 0)
-        end.setHours(23, 59, 59, 999)
-        break
-      case 'last_month':
-        start.setMonth(now.getMonth() - 1, 1)
-        start.setHours(0, 0, 0, 0)
-        end.setMonth(now.getMonth(), 0)
-        end.setHours(23, 59, 59, 999)
-        break
-      default:
-        return true
-    }
-    return date >= start && date <= end
-  }
   const filteredDocuments: InvoiceItem[] = documents.filter((doc) => {
     // Search filter: reference and client
     const matchesSearch =
@@ -284,12 +378,34 @@ export default function Template3Page() {
 
     // Template filter
     const matchesTemplate = !filterTemplate || doc.template === filterTemplate
-    // Period filter: when set, only certified invoices within period are shown
-    const cDate = parseCertifiedDate(doc)
-    const matchesPeriod =
-      !filterPeriod ||
-      (doc.certifiedState === 'certified' && !!cDate && isWithinPeriod(cDate, filterPeriod))
-    return matchesSearch && matchesStatus && matchesInvoiceType && matchesPaymentMethod && matchesTemplate && matchesPeriod
+
+    // Date filter (replaces period filter)
+    const getDocDate = (d: any) => {
+      // Prioritize date added to local DB (e-fanel BD) as requested
+      const raw = d.addedToDbDate || d.date || d.invoice_date || d.date_invoice || d.create_date || d.created_at || d.transfer_date
+      if (!raw) return null
+      const date = new Date(raw)
+      return isNaN(date.getTime()) ? null : date
+    }
+
+    const docDate = getDocDate(doc)
+    const matchesDate = (() => {
+      if (!startDate && !endDate) return true
+      if (!docDate) return false
+
+      const start = startDate ? new Date(startDate) : null
+      const end = endDate ? new Date(endDate) : null
+
+      if (start) start.setHours(0, 0, 0, 0)
+      if (end) end.setHours(23, 59, 59, 999)
+
+      if (start && docDate < start) return false
+      if (end && docDate > end) return false
+
+      return true
+    })()
+
+    return matchesSearch && matchesStatus && matchesInvoiceType && matchesPaymentMethod && matchesTemplate && matchesDate
   }).sort((a, b) => {
     const aCertified = a.certifiedState === 'certified'
     const bCertified = b.certifiedState === 'certified'
@@ -300,172 +416,155 @@ export default function Template3Page() {
   // Calculate stats
   const totalTransferees = documents.length
   const certifiees = documents.filter((d: any) => d.certifiedState === 'certified').length
-  const nonCertifiees = documents.filter((d: any) => d.certifiedState === 'not_certified').length
+  const nonCertifiees = totalTransferees - certifiees
+
+  const calculateTotal = (doc: any) => {
+    let totalHT = 0
+    if (!doc) return 0
+    if (doc.items && Array.isArray(doc.items)) {
+      doc.items.forEach((item: any) => {
+        const qty = item.quantity || 0
+        const amount = item.amount || 0
+        totalHT += qty * amount
+      })
+    }
+    return totalHT
+  }
+
+  const certDocs = documents.filter((d: any) => d.certifiedState === 'certified')
+  const amountVente = certDocs.filter((d: any) => String(d.invoiceType).toLowerCase() === 'sale').reduce((sum, d) => sum + (calculateTotal(d) * 1.18), 0)
+  const amountAchat = certDocs.filter((d: any) => String(d.invoiceType).toLowerCase() === 'purchase').reduce((sum, d) => sum + (calculateTotal(d) * 1.18), 0)
+  const amountTotal = amountVente + amountAchat
+
   const countVente = documents.filter((d: any) => String(d.invoiceType).toLowerCase() === 'sale').length
   const countAchat = documents.filter((d: any) => String(d.invoiceType).toLowerCase() === 'purchase').length
-  // const countB2B = documents.filter((d: any) => String(d.template).toUpperCase() === 'B2B').length
-  // const countB2C = documents.filter((d: any) => String(d.template).toUpperCase() === 'B2C').length
-  const pct = (n: number) => (totalTransferees > 0 ? Math.round((n / totalTransferees) * 100) : 0)
+  const countB2B = documents.filter((d: any) => String(d.template).toUpperCase() === 'B2B').length
+  const countB2C = documents.filter((d: any) => String(d.template).toUpperCase() === 'B2C').length
+
+  const user = contextUser || (mounted ? getUser<User>() : null)
 
   return (
-    <Box>
+    <Box sx={{ p: 0 }}>
       <Head>
-        <title>Tableau de bord - FNE CONNECT</title>
+        <title>Tableau de bord - e-FANEL</title>
       </Head>
+
+      {/* Header Section: Title | Bar | Company */}
       <Card
         elevation={0}
         sx={{
           border: 'none',
           borderRadius: 0,
           mb: 3,
+          bgcolor: '#f3f6f9',
+          px: 0,
         }}
       >
-        <CardHeader
-          title={
-            <Typography variant="h4" sx={{ fontWeight: 700, color: '#333333', fontSize: { xs: '1.25rem', sm: '1.75rem' } }}>
-              Vos factures
-            </Typography>
-          }
-          subheader={
-            <Typography variant="body1" sx={{ color: '#666666', fontSize: { xs: '0.75rem', sm: '0.875rem' }, mt: 1 }}>
-              Trouvez et gérez vos factures
-            </Typography>
-          }
-          sx={{
-            bgcolor: '#f3f6f9',
-            py: 2.5,
-            px: 0
-          }}
-        />
-      </Card>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 3, py: 2.5, px: 0 }}>
+          {/* Title & Subtitle - Left */}
+          <PageHeader title="Vos factures" subtitle="Trouvez et gérez vos factures" />
 
-      {/* Stats Section */}
-      <Box sx={{ mb: 3, display: 'flex', gap: 2 }}>
-        <Card sx={{ borderRadius: 0.5, border: 'none', flex: 1 }}>
-          <CardHeader
-            title={<Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>Statistiques général</Typography>}
-            sx={{ pb: 0 }}
-          />
-          <CardContent sx={{ pt: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'stretch' }}>
-              <Box sx={{ flex: 1, px: 2 }}>
-                <Typography sx={{ color: '#64748bff', fontSize: '0.875rem', fontWeight: 600 }}>Total</Typography>
-                {loading ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', height: 32 }}>
-                    <CircularProgress size={20} color='info' />
-                  </Box>
-                ) : (
-                  <Typography sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 700, color: '#333333' }}>
-                    {totalTransferees}
-                  </Typography>
-                )}
-              </Box>
-              <Divider orientation="vertical" flexItem />
-              <Box sx={{ flex: 1, px: 2 }}>
-                <Typography sx={{ color: '#648b67ff', fontSize: '0.875rem', fontWeight: 600 }}>Certifiées</Typography>
-                {loading ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', height: 32 }}>
-                    <CircularProgress size={20} color='info' />
-                  </Box>
-                ) : (
-                  <Typography sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 700, color: '#333333' }}>
-                    {certifiees}
-                  </Typography>
-                )}
-              </Box>
-              <Divider orientation="vertical" flexItem />
-              <Box sx={{ flex: 1, px: 2 }}>
-                <Typography sx={{ color: '#8b6464ff', fontSize: '0.875rem', fontWeight: 600 }}>Non certifiées</Typography>
-                {loading ? (
-                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', height: 32 }}>
-                    <CircularProgress size={20} color='info' />
-                  </Box>
-                ) : (
-                  <Typography sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 700, color: '#333333' }}>
-                    {nonCertifiees}
-                  </Typography>
-                )}
-              </Box>
+          {/* Single Progress Bar - Center */}
+          <Box sx={{ flex: '0 0 auto', minWidth: 400 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5, alignItems: 'center' }}>
+              <Typography sx={{ color: '#1e293b', fontSize: '0.75rem', fontWeight: 700 }}>
+                Ventes ({countVente})
+              </Typography>
+              <Typography sx={{ color: '#1e293b', fontSize: '0.75rem', fontWeight: 700 }}>
+                Avoirs ({countAchat})
+              </Typography>
             </Box>
-          </CardContent>
-        </Card>
-
-        <Card sx={{ borderRadius: 0.5, border: 'none', flex: 1 }}>
-          <CardHeader
-            title={<Typography sx={{ fontWeight: 700, fontSize: '1rem' }}>Statistiques par type</Typography>}
-            sx={{ pb: 0 }}
-          />
-          <CardContent sx={{ pt: 2 }}>
-            <Box
-              sx={{
-                gridTemplateColumns: { xs: '110px 1fr 40px', sm: '140px 1fr 48px' },
-                alignItems: 'center',
-                display: 'grid',
-                columnGap: 2,
-                rowGap: 1.5,
+            <Box 
+              sx={{ 
+                height: 10, 
+                width: '100%', 
+                bgcolor: '#f1f5f9',
+                borderRadius: 5, 
+                overflow: 'hidden', 
+                display: 'flex', 
+                alignItems: 'stretch',
+                border: '1px solid #e2e8f0',
               }}
             >
-              <Typography sx={{ color: '#64748b', fontSize: '0.875rem' }}>Factures de vente</Typography>
-              <LinearProgress
-                variant="determinate"
-                value={pct(countVente)}
-                sx={{
-                  height: 8,
-                  borderRadius: 999,
-                  bgcolor: '#eef2f7',
-                  '& .MuiLinearProgress-bar': { bgcolor: '#1d4ed8', borderRadius: 999 },
-                }}
-              />
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', textAlign: 'right' }}>
-                {countVente}
-              </Typography>
-
-              <Typography sx={{ color: '#64748b', fontSize: '0.875rem' }}>Factures d'avoir</Typography>
-              <LinearProgress
-                variant="determinate"
-                value={pct(countAchat)}
-                sx={{
-                  height: 8,
-                  borderRadius: 999,
-                  bgcolor: '#eef2f7',
-                  '& .MuiLinearProgress-bar': { bgcolor: '#1d4ed8', borderRadius: 999 },
-                }}
-              />
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', textAlign: 'right' }}>
-                {countAchat}
-              </Typography>
-
-              {/* <Typography sx={{ color: '#64748b', fontSize: '0.875rem' }}>B2B</Typography>
-              <LinearProgress
-                variant="determinate"
-                value={pct(countB2B)}
-                sx={{
-                  height: 8,
-                  borderRadius: 999,
-                  bgcolor: '#eef2f7',
-                  '& .MuiLinearProgress-bar': { bgcolor: '#1d4ed8', borderRadius: 999 },
-                }}
-              />
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', textAlign: 'right' }}>
-                {countB2B}
-              </Typography>
-
-              <Typography sx={{ color: '#64748b', fontSize: '0.875rem' }}>B2C</Typography>
-              <LinearProgress
-                variant="determinate"
-                value={pct(countB2C)}
-                sx={{
-                  height: 8,
-                  borderRadius: 999,
-                  bgcolor: '#eef2f7',
-                  '& .MuiLinearProgress-bar': { bgcolor: '#1d4ed8', borderRadius: 999 },
-                }}
-              />
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', color: '#0f172a', textAlign: 'right' }}>
-                {countB2C}
-              </Typography> */}
+              <Tooltip title={`Ventes: ${countVente} factures`} arrow>
+                <Box 
+                  sx={{ 
+                    width: `${totalTransferees > 0 ? (countVente / totalTransferees) * 100 : 0}%`, 
+                    bgcolor: '#cbd5e1', // Gris clair pour les ventes
+                    height: '100%',
+                    backgroundImage: 'repeating-linear-gradient(90deg, transparent, transparent 2px, rgba(255,255,255,0.3) 2px, rgba(255,255,255,0.3) 4px)',
+                  }}
+                />
+              </Tooltip>
+              <Tooltip title={`Avoirs: ${countAchat} factures`} arrow>
+                <Box 
+                  sx={{ 
+                    width: `${totalTransferees > 0 ? (countAchat / totalTransferees) * 100 : 0}%`, 
+                    bgcolor: '#1e293b', // Gris foncé pour les avoirs
+                    height: '100%',
+                    backgroundImage: 'repeating-linear-gradient(90deg, transparent, transparent 2px, rgba(255,255,255,0.3) 2px, rgba(255,255,255,0.3) 4px)',
+                  }}
+                />
+              </Tooltip>
             </Box>
-          </CardContent>
+          </Box>
+
+          {/* Company Identity - Right */}
+          <Box sx={{ flex: 1, display: 'flex', justifyContent: 'flex-end' }}>
+            <CompanyIdentity />
+          </Box>
+        </Box>
+      </Card>
+
+      {/* Stats Cards Section */}
+      <Box sx={{ mb: 4, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(5, 1fr)' }, gap: 2 }}>
+        {/* Card Total */}
+        <Card sx={{ borderRadius: 0.5, border: 'none', p: 2, bgcolor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <Typography sx={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>Total Factures</Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography sx={{ fontSize: '1.5rem', fontWeight: 800, color: '#1e293b' }}>
+              {loading ? <Skeleton width={40} /> : totalTransferees}
+            </Typography>
+            <InventoryIcon sx={{ color: '#94a3b8', fontSize: '1.5rem', opacity: 0.5 }} />
+          </Box>
+        </Card>
+
+        {/* Card Certifiées */}
+        <Card sx={{ borderRadius: 0.5, border: 'none', p: 2, bgcolor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <Typography sx={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>Certifiées</Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography sx={{ fontSize: '1.5rem', fontWeight: 800, color: '#1e293b' }}>
+              {loading ? <Skeleton width={40} /> : certifiees}
+            </Typography>
+            <VerifiedIcon sx={{ color: '#10b981', fontSize: '1.5rem', opacity: 0.6 }} />
+          </Box>
+        </Card>
+
+        {/* Card Non Certifiées */}
+        <Card sx={{ borderRadius: 0.5, border: 'none', p: 2, bgcolor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <Typography sx={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>Non Certifiées</Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography sx={{ fontSize: '1.5rem', fontWeight: 800, color: '#1e293b' }}>
+              {loading ? <Skeleton width={40} /> : nonCertifiees}
+            </Typography>
+            <ErrorCircleIcon sx={{ color: '#ef4444', fontSize: '1.5rem', opacity: 0.6 }} />
+          </Box>
+        </Card>
+
+        {/* Card Cumul Ventes Certifiées */}
+        <Card sx={{ borderRadius: 0.5, border: 'none', p: 2, bgcolor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <Typography sx={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>Cumul Ventes Certifiées</Typography>
+          <Typography sx={{ fontSize: '1.2rem', fontWeight: 800, color: '#1e293b' }}>
+            {loading ? <Skeleton width={100} /> : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(amountVente)} F CFA`}
+          </Typography>
+        </Card>
+
+        {/* Card Cumul Avoirs Certifiés */}
+        <Card sx={{ borderRadius: 0.5, border: 'none', p: 2, bgcolor: '#ffffff', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+          <Typography sx={{ color: '#64748b', fontSize: '0.8rem', fontWeight: 700, mb: 1, textTransform: 'uppercase' }}>Cumul Avoirs Certifiés</Typography>
+          <Typography sx={{ fontSize: '1.2rem', fontWeight: 800, color: '#1e293b' }}>
+            {loading ? <Skeleton width={100} /> : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(amountAchat)} F CFA`}
+          </Typography>
         </Card>
       </Box>
 
@@ -551,34 +650,117 @@ export default function Template3Page() {
             </Select>
           </FormControl>
 
-          <FormControl
-            size="small"
+          <Button
+            variant="outlined"
+            onClick={handleDateClick}
+            startIcon={<CalendarIcon />}
             sx={{
-              width: 190,
-              '& .MuiOutlinedInput-root': {
-                borderRadius: 0.5,
-                height: 36,
-                bgcolor: '#ffffff',
-                '& fieldset': { borderColor: '#e5e7eb' },
-                '&:hover fieldset': { borderColor: '#d1d5db' },
-                '&.Mui-focused fieldset': { borderColor: '#3b82f6' },
-                '& .MuiSelect-select': { py: 0.75 },
+              height: 36,
+              textTransform: 'none',
+              borderColor: '#e5e7eb',
+              color: '#333',
+              bgcolor: '#fff',
+              '&:hover': {
+                bgcolor: '#f9fafb',
+                borderColor: '#d1d5db',
               },
             }}
           >
-            <InputLabel>Période</InputLabel>
-            <Select
-              value={filterPeriod}
-              onChange={(e) => setFilterPeriod(e.target.value)}
-              label="Période"
+            {startDate || endDate ? (
+              startDate === endDate ? startDate : `${startDate} - ${endDate}`
+            ) : 'Période'}
+          </Button>
+          {(startDate || endDate) ? (
+            <IconButton
+              onClick={resetToAll}
+              size="small"
+              sx={{ color: '#3b82f6' }}
+              aria-label="Réinitialiser"
             >
-              <MenuItem value="">Toutes</MenuItem>
-              <MenuItem value="today">Aujourd'hui</MenuItem>
-              <MenuItem value="last_7_days">7 derniers jours</MenuItem>
-              <MenuItem value="this_month">Ce mois</MenuItem>
-              <MenuItem value="last_month">Mois dernier</MenuItem>
-            </Select>
-          </FormControl>
+              <RefreshIcon />
+            </IconButton>
+          ) : null}
+
+          <Popover
+            open={Boolean(dateAnchorEl)}
+            anchorEl={dateAnchorEl}
+            onClose={handleDateClose}
+            anchorOrigin={{
+              vertical: 'bottom',
+              horizontal: 'left',
+            }}
+            transformOrigin={{
+              vertical: 'top',
+              horizontal: 'left',
+            }}
+            PaperProps={{
+              sx: { 
+                width: 460, 
+                p: 0, 
+                border: '1px solid #e2e8f0',
+                boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
+                mt: 1
+              }
+            }}
+          >
+            <Box sx={{ p: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                <IconButton size="small" onClick={handlePrevMonth} sx={{ color: '#666' }}>
+                  <ChevronLeftIcon />
+                </IconButton>
+                <Typography sx={{ fontWeight: 600, color: '#333', fontSize: '0.9rem' }}>
+                  {new Date(calYear, calMonth, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+                </Typography>
+                <IconButton size="small" onClick={handleNextMonth} sx={{ color: '#666' }}>
+                  <ChevronRightIcon />
+                </IconButton>
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, mb: 1 }}>
+                {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((w, i) => (
+                  <Box key={i} sx={{ textAlign: 'center', fontSize: '0.75rem', color: '#6b7280' }}>{w}</Box>
+                ))}
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5 }}>
+                {getMonthMatrix(calYear, calMonth).map((cell, idx) => {
+                  if (!cell) return <Box key={idx} sx={{ height: 32 }} />
+                  const selectedStart = isSameDay(cell, tempStart)
+                  const selectedEnd = isSameDay(cell, tempEnd)
+                  const inRange = withinRange(cell, tempStart, tempEnd)
+                  return (
+                    <Button
+                      key={idx}
+                      onClick={() => handleDayClick(cell)}
+                      sx={{
+                        minWidth: 0,
+                        height: 32,
+                        borderRadius: selectedStart || selectedEnd ? 1 : 0.5,
+                        bgcolor: selectedStart || selectedEnd ? '#3b82f6' : inRange ? '#dbeafe' : '#fff',
+                        color: selectedStart || selectedEnd ? '#fff' : '#374151',
+                        border: '1px solid',
+                        borderColor: selectedStart || selectedEnd ? '#3b82f6' : '#e5e7eb',
+                        '&:hover': {
+                          bgcolor: selectedStart || selectedEnd ? '#2563eb' : '#f3f4f6',
+                          borderColor: '#d1d5db',
+                        },
+                      }}
+                    >
+                      {cell.getDate()}
+                    </Button>
+                  )
+                })}
+              </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
+                <Button
+                  onClick={applyRange}
+                  variant="contained"
+                  disabled={!tempStart || !tempEnd}
+                  sx={{ textTransform: 'none', borderRadius: 0.5 }}
+                >
+                  Appliquer
+                </Button>
+              </Box>
+            </Box>
+          </Popover>
 
           {/* <FormControl
             size="small"
@@ -706,6 +888,32 @@ export default function Template3Page() {
             ))}
           </Box>
         </Card>
+      ) : filteredDocuments.length === 0 ? (
+        <Card sx={{ borderRadius: 1, border: 'none' }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', py: 8, gap: 2 }}>
+            <Box
+              sx={{
+                width: 72,
+                height: 72,
+                borderRadius: '50%',
+                bgcolor: '#eff6ff',
+                color: '#3b82f6',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.08)',
+              }}
+            >
+              <ReceiptIcon sx={{ fontSize: 36 }} />
+            </Box>
+            <Typography sx={{ fontWeight: 700, color: '#111827', fontSize: '1rem' }}>
+              Aucune facture trouvée
+            </Typography>
+            <Typography sx={{ color: '#6b7280', fontSize: '0.875rem', textAlign: 'center', maxWidth: 420 }}>
+              Ajustez la période ou les filtres pour afficher les factures correspondantes.
+            </Typography>
+          </Box>
+        </Card>
       ) : (
         <DocumentTable
           ref={documentTableRef}
@@ -714,6 +922,7 @@ export default function Template3Page() {
           onCertify={handleCertify}
           onDelete={handleDelete}
           onCertifyMany={handleCertifyMany}
+          onRefresh={loadDocuments}
           selectedIds={selectedIds}
           onSelectedIdsChange={setSelectedIds}
         />

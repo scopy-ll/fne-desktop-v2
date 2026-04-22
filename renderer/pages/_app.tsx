@@ -8,6 +8,7 @@ import theme from '../lib/theme'
 import { ToastProvider } from '../components/ToastContext'
 import Layout from '../components/Layout'
 import '../styles/globals.css'
+import { NetworkProvider } from '../hooks/useNetwork'
 
 function MyApp({ Component, pageProps }: AppProps) {
   const router = useRouter()
@@ -16,6 +17,7 @@ function MyApp({ Component, pageProps }: AppProps) {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
+      <NetworkProvider>
       <ToastProvider>
         {isAuthPage ? (
           <Component {...pageProps} />
@@ -25,6 +27,7 @@ function MyApp({ Component, pageProps }: AppProps) {
           </Layout>
         )}
       </ToastProvider>
+      </NetworkProvider>
       <Toaster position="top-right" richColors closeButton />
     </ThemeProvider>
   )

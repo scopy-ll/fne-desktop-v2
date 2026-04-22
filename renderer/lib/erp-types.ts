@@ -1,6 +1,6 @@
 // Types pour l'interface utilisateur (simplifiés depuis main/erp/types.ts)
 
-export type ERPType = 'odoo' | 'sage-100' | 'sap'
+export type ERPType = 'odoo' | 'sage-100' | 'sap' | 'sipef-sys'
 
 export type ConnectionFieldType = 'string' | 'number' | 'password'
 
@@ -20,7 +20,7 @@ export type Connector = {
   connectorId: string
   name: string
   description: string
-  connectionType?: 'xmlrpc' | 'odbc'
+  connectionType?: 'xmlrpc' | 'odbc' | 'mssql' | 'postgres' | 'mysql' | 'hana' | 'sqlite'
   connectionFields: ConnectionFields
   externalConnectionType?: 'mssql' | 'postgres' | 'mysql' | 'hana' | 'sqlite'
   externalDatabase?: string
@@ -49,4 +49,9 @@ export type ERPConfig = {
   establishment: string
   commercialMessage?: string | null
   footer?: string | null
+  stickerConfig?: {
+    x: number
+    y: number
+    scale: number
+  }
 }

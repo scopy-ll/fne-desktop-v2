@@ -1,6 +1,7 @@
 import { createSecureStore, enableEncryption, exportEncryptionKey, isEncryptionEnabled, changeEncryptionKey, resetStore, setDeviceUid, getDeviceUid } from './secure-store'
 import { app, ipcMain, dialog } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import log from 'electron-log'
 import { ERPClientFactory } from './erp/factory'
 import { ERPMapper } from './erp/mapper'
 import { createWindow } from './helpers'
@@ -73,37 +74,116 @@ if (isProd) {
 ; (async () => {
   await app.whenReady()
 
+  const isMac = process.platform === 'darwin'
+
   const mainWindow = createWindow('main', {
-    width: 1000,
-    height: 600,
+    width: 1200,
+    height: 800,
+    show: false,
+    fullscreen: isMac,
+    resizable: !isMac,
+    movable: !isMac,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       devTools: !isProd,
     },
   })
 
+  if (!isMac) {
+    mainWindow.maximize()
+  }
+  
+  mainWindow.show()
+
   // Auto-updater configuration
+  log.transports.file.level = 'info'
+  autoUpdater.logger = log
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
 
+  log.info('App starting...')
+
   if (isProd) {
-    try {
-      autoUpdater.checkForUpdates()
-    } catch (e) {
-      console.error('Failed to check for updates:', e)
-    }
+    autoUpdater.checkForUpdatesAndNotify()
+  } else {
+    // Simulate update detection in development
+    setTimeout(() => {
+      log.info('Simulating update available in dev mode...')
+      mainWindow.webContents.send('update-available', {
+        version: '1.1.0',
+        releaseNotes: 'Ceci est une mise à jour simulée pour le développement.',
+      })
+    }, 10000) // Trigger after 10 seconds
   }
 
-  autoUpdater.on('update-available', () => {
-    mainWindow.webContents.send('update-available')
+  autoUpdater.on('checking-for-update', () => {
+    log.info('Checking for update...')
   })
 
-  autoUpdater.on('update-downloaded', () => {
-    autoUpdater.quitAndInstall()
+  autoUpdater.on('update-available', (info) => {
+    log.info('Update available.', info)
+    mainWindow.webContents.send('update-available', info)
+  })
+
+  autoUpdater.on('update-not-available', (info) => {
+    log.info('Update not available.', info)
+  })
+
+  autoUpdater.on('error', (err) => {
+    log.error('Error in auto-updater: ', err)
+    mainWindow.webContents.send('update-error', err.message)
+  })
+
+  autoUpdater.on('download-progress', (progressObj) => {
+    let log_message = "Download speed: " + progressObj.bytesPerSecond
+    log_message = log_message + ' - Downloaded ' + progressObj.percent + '%'
+    log_message = log_message + ' (' + progressObj.transferred + "/" + progressObj.total + ')'
+    log.info(log_message)
+    mainWindow.webContents.send('update-download-progress', progressObj)
+  })
+
+  autoUpdater.on('update-downloaded', (info) => {
+    log.info('Update downloaded', info)
+    mainWindow.webContents.send('update-downloaded')
+  })
+
+  ipcMain.handle('install-update', () => {
+    log.info('Manual install requested')
+    if (isProd) {
+      autoUpdater.quitAndInstall(false, true)
+    } else {
+      log.info('Simulating quit and install in dev mode...')
+      app.relaunch()
+      app.exit()
+    }
   })
 
   ipcMain.handle('start-update', () => {
-    autoUpdater.downloadUpdate()
+    log.info('Manual update start requested')
+    if (isProd) {
+      autoUpdater.downloadUpdate()
+    } else {
+      // Simulate download progress in development
+      let percent = 0
+      const interval = setInterval(() => {
+        percent += 10
+        mainWindow.webContents.send('update-download-progress', {
+          percent,
+          bytesPerSecond: 1024 * 1024,
+          transferred: percent * 1024,
+          total: 100 * 1024
+        })
+        
+        if (percent >= 100) {
+          clearInterval(interval)
+          setTimeout(() => {
+            mainWindow.webContents.send('update-downloaded', { version: '1.1.0' })
+            log.info('Simulated update download complete')
+          }, 1000)
+        }
+      }, 500)
+    }
   })
 
   try {
@@ -153,7 +233,7 @@ if (isProd) {
     }
   }
 
-  const targetDir = path.join(app.getPath('documents'), 'FNE', 'Factures certifiées')
+  const targetDir = path.join(app.getPath('documents'), 'FNE', 'FACTURES')
   ensureDir(targetDir)
 
   const sanitizeName = (s: string) => {
@@ -183,11 +263,13 @@ if (isProd) {
       try {
         webContents.send('download-saved', { ok: state === 'completed', path: savePath, state, id: ctx.docId || null })
         if (state === 'completed' && ctx.docId) {
-          try { updateDownloadedPath(ctx.docId, savePath) } catch (err) { console.error('updateDownloadedPath error', err) }
+          performUpdateRecord(ctx.docId, { file_path: savePath }).catch(err => {
+            console.error('performUpdateRecord error in will-download', err)
+          })
         }
       } catch {}
       try { downloadCtx.delete(webContents.id) } catch {}
-  })
+    })
 })
 
 ipcMain.handle('clear-external-db', async () => {
@@ -778,6 +860,7 @@ ipcMain.handle('fetch-records', async () => {
     const cfg = await getConfig()
     const erpCfg = cfg as ERPConfig
     if (erpCfg && (erpCfg as any).connectorId) {
+      ERPClientFactory.clearCache()
       const connector = await ERPClientFactory.loadConnector(erpCfg.connectorId)
       if (connector.externalConnectionType === 'mssql') {
         try {
@@ -823,7 +906,7 @@ ipcMain.handle('fetch-records', async () => {
           const { host, port, user, password, database } = getPostgresCreds(erpCfg, connector)
           await ensureExternalDbProvisioned(erpCfg)
           const client = await connectPg(pg, { host, port, user, password, database })
-          const res = await client.query('SELECT id, reference, invoice_json, etat_certif, date_certif, token, file_path, workstation_id FROM facture ORDER BY id DESC')
+          const res = await client.query('SELECT id, reference, invoice_json, etat_certif, date_certif, token, file_path, workstation_id, created_at FROM facture ORDER BY id DESC')
           const rows = Array.isArray(res?.rows) ? res.rows : []
           const mapped = rows.map((r: any) => {
             let invoice: Record<string, any> = {}
@@ -838,6 +921,7 @@ ipcMain.handle('fetch-records', async () => {
               token: r.token || invoice.token || null,
               filePath: r.file_path || null,
               workstation_id: r.workstation_id || null,
+              addedToDbDate: r.created_at || null,
             }
           })
           await client.end().catch(() => {})
@@ -854,7 +938,7 @@ ipcMain.handle('fetch-records', async () => {
   }
 })
 
-ipcMain.handle('update-record', async (_evt, { id, fields }) => {
+ipcMain.handle('get-record-status', async (_evt, id: number) => {
   try {
     const cfg = await getConfig()
     const erpCfg = cfg as ERPConfig
@@ -875,18 +959,12 @@ ipcMain.handle('update-record', async (_evt, { id, fields }) => {
             password,
             options: { trustServerCertificate: true }
           }).connect()
-          const etat = Boolean(fields.etat_certif ?? fields.certified)
-          const date = fields.date_certif ?? new Date().toISOString()
-          const token = fields.token ?? null
           const req = new sql.Request(pool)
           req.input('id', sql.Int, Number(id))
-          req.input('etat', sql.Int, etat ? 1 : 0)
-          req.input('date', sql.NVarChar, String(date))
-          req.input('token', sql.NVarChar, token === null ? null : String(token))
-          req.input('workstationId', sql.Int, fields.workstation_id ? Number(fields.workstation_id) : null)
-          await req.query("UPDATE facture SET etat_certif = @etat, date_certif = @date, token = @token, workstation_id = @workstationId, updated_at = GETDATE() WHERE id = @id")
+          const res = await req.query("SELECT etat_certif FROM facture WHERE id = @id")
           try { pool.close() } catch {}
-          return { ok: true }
+          const row = res?.recordset?.[0]
+          return { ok: true, etat_certif: row ? !!row.etat_certif : false }
         } catch (err: any) {
           return { ok: false, error: formatError(err) }
         }
@@ -896,28 +974,131 @@ ipcMain.handle('update-record', async (_evt, { id, fields }) => {
           const { host, port, user, password, database } = getPostgresCreds(erpCfg, connector)
           await ensureExternalDbProvisioned(erpCfg)
           const client = await connectPg(pg, { host, port, user, password, database })
-          const etat = Boolean(fields.etat_certif ?? fields.certified) ? 1 : 0
-          const date = fields.date_certif ?? new Date().toISOString()
-          const token = fields.token ?? null
-          await client.query(
-            'UPDATE facture SET etat_certif = $1, date_certif = $2, token = $3, workstation_id = $5, updated_at = NOW() WHERE id = $4',
-            [etat, String(date), token, Number(id), fields.workstation_id ? Number(fields.workstation_id) : null]
-          )
+          const res = await client.query('SELECT etat_certif FROM facture WHERE id = $1', [Number(id)])
           await client.end().catch(() => {})
-          return { ok: true }
+          const row = res?.rows?.[0]
+          return { ok: true, etat_certif: row ? !!row.etat_certif : false }
         } catch (err: any) {
           return { ok: false, error: formatError(err) }
         }
       }
     }
-    if ('etat_certif' in fields || 'certified' in fields) {
-      const etat = Boolean(fields.etat_certif ?? fields.certified)
-      const date = fields.date_certif ?? new Date().toISOString()
-      const token = fields.token
-      const workstationId = fields.workstation_id ? Number(fields.workstation_id) : undefined
-      updateCertification(id, etat, date, token, workstationId)
+    const status = getInvoiceStatus(id)
+    return { ok: true, etat_certif: status ? !!status.etat_certif : false }
+  } catch (err: any) {
+    return { ok: false, error: formatError(err) }
+  }
+})
+
+async function performUpdateRecord(id: number, fields: any) {
+  const cfg = await getConfig()
+  const erpCfg = cfg as ERPConfig
+  if (erpCfg && (erpCfg as any).connectorId) {
+    ERPClientFactory.clearCache()
+    const connector = await ERPClientFactory.loadConnector(erpCfg.connectorId)
+    if (connector.externalConnectionType === 'mssql') {
+      const sql = eval('require')('mssql')
+      const server = (erpCfg.connection as any)?.server
+      const user = (erpCfg.connection as any)?.user
+      const password = (erpCfg.connection as any)?.password
+      const database = connector.externalDatabase || 'FNE_CENTRAL'
+      await ensureExternalDbProvisioned(erpCfg)
+      const pool = await new sql.ConnectionPool({
+        server,
+        database,
+        user,
+        password,
+        options: { trustServerCertificate: true }
+      }).connect()
+      
+      const setParts = []
+      const req = new sql.Request(pool)
+      req.input('id', sql.Int, Number(id))
+
+      if ('etat_certif' in fields || 'certified' in fields) {
+        const etat = Boolean(fields.etat_certif ?? fields.certified)
+        req.input('etat', sql.Int, etat ? 1 : 0)
+        setParts.push('etat_certif = @etat')
+      }
+      if ('date_certif' in fields) {
+        req.input('date', sql.NVarChar, String(fields.date_certif))
+        setParts.push('date_certif = @date')
+      }
+      if ('token' in fields) {
+        req.input('token', sql.NVarChar, fields.token === null ? null : String(fields.token))
+        setParts.push('token = @token')
+      }
+      if ('file_path' in fields) {
+        req.input('filePath', sql.NVarChar, fields.file_path === null ? null : String(fields.file_path))
+        setParts.push('file_path = @filePath')
+      }
+      if ('workstation_id' in fields) {
+        req.input('workstationId', sql.Int, fields.workstation_id ? Number(fields.workstation_id) : null)
+        setParts.push('workstation_id = @workstationId')
+      }
+
+      if (setParts.length > 0) {
+        const query = `UPDATE facture SET ${setParts.join(', ')}, updated_at = GETDATE() WHERE id = @id`
+        await req.query(query)
+      }
+      try { pool.close() } catch {}
+    } else if (connector.externalConnectionType === 'postgres') {
+      const pg = eval('require')('pg')
+      const { host, port, user, password, database } = getPostgresCreds(erpCfg, connector)
+      await ensureExternalDbProvisioned(erpCfg)
+      const client = await connectPg(pg, { host, port, user, password, database })
+      
+      const setParts = []
+      const params: any[] = [Number(id)]
+      let i = 2
+
+      if ('etat_certif' in fields || 'certified' in fields) {
+        const etat = Boolean(fields.etat_certif ?? fields.certified) ? 1 : 0
+        setParts.push(`etat_certif = $${i++}`)
+        params.push(etat)
+      }
+      if ('date_certif' in fields) {
+        setParts.push(`date_certif = $${i++}`)
+        params.push(String(fields.date_certif))
+      }
+      if ('token' in fields) {
+        setParts.push(`token = $${i++}`)
+        params.push(fields.token === null ? null : String(fields.token))
+      }
+      if ('file_path' in fields) {
+        setParts.push(`file_path = $${i++}`)
+        params.push(fields.file_path === null ? null : String(fields.file_path))
+      }
+      if ('workstation_id' in fields) {
+        setParts.push(`workstation_id = $${i++}`)
+        params.push(fields.workstation_id ? Number(fields.workstation_id) : null)
+      }
+
+      if (setParts.length > 0) {
+        const query = `UPDATE facture SET ${setParts.join(', ')}, updated_at = NOW() WHERE id = $1`
+        await client.query(query, params)
+      }
+      await client.end().catch(() => {})
     }
-    return { ok: true }
+  }
+
+  // Always update local SQLite for consistency and local viewing
+  if ('etat_certif' in fields || 'certified' in fields) {
+    const etat = Boolean(fields.etat_certif ?? fields.certified)
+    const date = fields.date_certif ?? new Date().toISOString()
+    const token = fields.token
+    const workstationId = fields.workstation_id ? Number(fields.workstation_id) : undefined
+    updateCertification(id, etat, date, token, workstationId)
+  }
+  if ('file_path' in fields) {
+    updateDownloadedPath(id, fields.file_path)
+  }
+  return { ok: true }
+}
+
+ipcMain.handle('update-record', async (_evt, { id, fields }) => {
+  try {
+    return await performUpdateRecord(id, fields)
   } catch (err: any) {
     return { ok: false, error: formatError(err) }
   }
@@ -928,6 +1109,7 @@ ipcMain.handle('delete-record', async (_evt, id: number) => {
     const cfg = await getConfig()
     const erpCfg = cfg as ERPConfig
     if (erpCfg && (erpCfg as any).connectorId) {
+      ERPClientFactory.clearCache()
       const connector = await ERPClientFactory.loadConnector(erpCfg.connectorId)
       if (connector.externalConnectionType === 'mssql') {
         try {
@@ -996,9 +1178,9 @@ ipcMain.handle('export-sqlite-db', async () => {
 
   ipcMain.handle('clear-sqlite-db', async () => {
     try {
-      clearDB()
+      forceResetDB()
       try {
-        const downloadsDir = path.join(app.getPath('documents'), 'FNE', 'Factures certifiées')
+        const downloadsDir = path.join(app.getPath('documents'), 'FNE', 'FACTURES')
         if (fs.existsSync(downloadsDir)) {
           fs.rmSync(downloadsDir, { recursive: true, force: true })
         }
@@ -1015,6 +1197,139 @@ ipcMain.handle('export-sqlite-db', async () => {
       return { ok: false, message: err?.message || String(err) }
     }
   })
+
+ipcMain.handle('get-sticker-preview', async (_evt, payload: { x: number, y: number, scale: number }) => {
+  try {
+    const pdfLib = eval('require')('pdf-lib')
+    const QRCode = eval('require')('qrcode')
+    const fs = eval('require')('fs')
+    const path = eval('require')('path')
+
+    // Créer un PDF vide (A4)
+    const pdfDoc = await pdfLib.PDFDocument.create()
+    const page = pdfDoc.addPage([595.28, 841.89]) // A4 en points
+    const { width, height } = page.getSize()
+
+    // Générer un QR code fictif
+    const qrDataUrl: string = await new Promise((resolve, reject) => {
+      QRCode.toDataURL('https://e-fanel.com/preview-sticker', { margin: 1 }, (err: any, url: string) => {
+        if (err) reject(err); else resolve(url)
+      })
+    })
+    const pngImage = await pdfDoc.embedPng(qrDataUrl)
+
+    // Calculer la taille basée sur le scale (base 96 points)
+    const baseSize = 96
+    const size = baseSize * (payload.scale || 1)
+    
+    // Dessiner le QR
+    page.drawImage(pngImage, {
+      x: payload.x,
+      y: payload.y,
+      width: size,
+      height: size
+    })
+
+    const pdfBytes = await pdfDoc.save()
+    const tmpDir = app.getPath('temp')
+    const previewPath = path.join(tmpDir, `sticker_preview_${Date.now()}.pdf`)
+    fs.writeFileSync(previewPath, pdfBytes)
+
+    return { ok: true, filePath: previewPath }
+  } catch (err: any) {
+    return { ok: false, error: err?.message || String(err) }
+  }
+})
+
+ipcMain.handle('select-pdf-file', async () => {
+  try {
+    const result = await dialog.showOpenDialog({
+      title: 'Sélectionner un PDF',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      properties: ['openFile'],
+    })
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { ok: false, message: 'Sélection annulée' }
+    }
+    return { ok: true, filePath: result.filePaths[0] }
+  } catch (err: any) {
+    return { ok: false, message: err?.message || String(err) }
+  }
+})
+
+ipcMain.handle('stamp-pdf-with-qr', async (_evt, payload: { inputPath: string, url: string, x?: number, y?: number, size?: number, scale?: number }) => {
+  try {
+    const pdfLib = eval('require')('pdf-lib')
+    const QRCode = eval('require')('qrcode')
+    const fs = eval('require')('fs')
+    const path = eval('require')('path')
+
+    if (!payload || !payload.inputPath || !payload.url) {
+      return { ok: false, error: 'Paramètres manquants' }
+    }
+    const inputPath = payload.inputPath
+    if (!fs.existsSync(inputPath)) {
+      return { ok: false, error: 'Fichier PDF introuvable' }
+    }
+
+    const bytes = fs.readFileSync(inputPath)
+    const pdfDoc = await pdfLib.PDFDocument.load(bytes)
+    const qrDataUrl: string = await new Promise((resolve, reject) => {
+      QRCode.toDataURL(payload.url, { margin: 1 }, (err: any, url: string) => {
+        if (err) reject(err); else resolve(url)
+      })
+    })
+    const pngImage = await pdfDoc.embedPng(qrDataUrl)
+    const pages = pdfDoc.getPages()
+    const page = pages[0]
+    const { width, height } = page.getSize()
+    
+    // Utiliser les paramètres de configuration s'ils sont fournis
+    const baseSize = 96
+    const scale = Number(payload.scale || 1)
+    const size = Number(payload.size || (baseSize * scale))
+    const margin = 24
+    
+    const x = Number.isFinite(payload.x) ? Number(payload.x) : (width - size - margin)
+    const y = Number.isFinite(payload.y) ? Number(payload.y) : (margin)
+    
+    page.drawImage(pngImage, { x, y, width: size, height: size })
+
+    const pdfBytes = await pdfDoc.save()
+    const dir = path.dirname(inputPath)
+    const base = path.basename(inputPath, path.extname(inputPath))
+    const tmpOutPath = path.join(dir, `${base}_sticker.pdf`)
+    fs.writeFileSync(tmpOutPath, pdfBytes)
+
+    // Copier dans le dossier de téléchargement dédié aux stickers
+    const stickersDir = path.join(app.getPath('documents'), 'FNE', 'STICKERS')
+    if (!fs.existsSync(stickersDir)) {
+      try { fs.mkdirSync(stickersDir, { recursive: true }) } catch {}
+    }
+    const finalPath = (function () {
+      const name = `${base}_sticker.pdf`
+      let candidate = path.join(stickersDir, name)
+      if (!fs.existsSync(candidate)) return candidate
+      const ext = path.extname(name)
+      const n = path.basename(name, ext)
+      let i = 1
+      while (true) {
+        const p = path.join(stickersDir, `${n} (${i})${ext}`)
+        if (!fs.existsSync(p)) return p
+        i++
+      }
+    })()
+    try { fs.copyFileSync(tmpOutPath, finalPath) } catch {}
+
+    return { ok: true, outputPath: finalPath }
+  } catch (err: any) {
+    let message = err?.message || String(err)
+    if (/Cannot find module 'pdf-lib'/.test(message) || /Cannot find module 'qrcode'/.test(message)) {
+      message = "Modules requis non installés: pdf-lib, qrcode. Exécutez: npm i pdf-lib qrcode"
+    }
+    return { ok: false, error: message }
+  }
+})
 
 ipcMain.handle('test-erp-connection', async (_evt, cfg?: ERPConfig) => {
   try {
@@ -1039,6 +1354,7 @@ ipcMain.handle('sync-invoices', async () => {
       if (!(erpConfig as any).connectorId) {
         return { ok: false, error: 'Configuration ERP manquante ou invalide' }
       }
+    ERPClientFactory.clearCache()
     const connector = await ERPClientFactory.loadConnector(erpConfig.connectorId)
     const client = await ERPClientFactory.createClient(erpConfig)
     await client.authenticate()
@@ -1084,7 +1400,12 @@ ipcMain.handle('sync-invoices', async () => {
         }).connect()
         for (const it of toInsert) {
           const req = new sql.Request(pool)
-          req.input('id', sql.Int, Number(it.id))
+          const asNum = Number(it.id)
+          const bounded =
+            Number.isFinite(asNum) && asNum > 0 && asNum <= 2147483647
+              ? asNum
+              : (ERPMapper.stableIntFromString(String(it.id)) & 0x7fffffff)
+          req.input('id', sql.Int, bounded)
           req.input('reference', sql.NVarChar, String(it.reference || '-'))
           req.input('invoice_json', sql.NVarChar, JSON.stringify(it.invoice || {}))
           await req.query(`
@@ -1106,6 +1427,11 @@ ipcMain.handle('sync-invoices', async () => {
         await ensureExternalDbProvisioned(erpConfig)
         const client = await connectPg(pg, { host, port, user, password, database })
         for (const it of toInsert) {
+          const asNum = Number(it.id)
+          const bounded =
+            Number.isFinite(asNum) && asNum > 0 && asNum <= 2147483647
+              ? asNum
+              : (ERPMapper.stableIntFromString(String(it.id)) & 0x7fffffff)
           await client.query(
             `
             INSERT INTO facture (id, reference, invoice_json, created_at, updated_at)
@@ -1113,7 +1439,7 @@ ipcMain.handle('sync-invoices', async () => {
             ON CONFLICT (id) DO UPDATE
             SET reference = EXCLUDED.reference, invoice_json = EXCLUDED.invoice_json, updated_at = NOW();
             `,
-            [Number(it.id), String(it.reference || '-'), JSON.stringify(it.invoice || {})]
+            [bounded, String(it.reference || '-'), JSON.stringify(it.invoice || {})]
           )
         }
         await client.end().catch(() => {})
@@ -1219,5 +1545,139 @@ ipcMain.handle('inspect-sage-schema', async () => {
     return { ok: false, error: err?.message || String(err) }
   }
 })
+
+ipcMain.handle('inspect-mssql-schema', async () => {
+  try {
+    const cfg = await getConfig()
+    const erpConfig = cfg as ERPConfig
+    if (!(erpConfig as any).connectorId) {
+      return { ok: false, error: 'Configuration ERP manquante' }
+    }
+    const connector = await ERPClientFactory.loadConnector(erpConfig.connectorId)
+    const connectionType = (connector as any).connectionType || (connector as any).externalConnectionType
+    if (connectionType !== 'mssql') {
+      return { ok: false, error: 'Inspection disponible uniquement pour SQL Server (mssql)' }
+    }
+
+    const conn: any = (erpConfig as any).connection || {}
+    const sql = eval('require')('mssql')
+    const serverRaw = String(conn.server || conn.host || '').trim()
+    const hostPort = serverRaw.split(',')
+    const host = hostPort[0]
+    const port = hostPort[1] ? Number(hostPort[1]) : 1433
+    const hostInstance = host.includes('\\') ? host.split('\\') : null
+    const server = hostInstance ? hostInstance[0] : host
+    const instanceName = hostInstance && hostInstance[1] ? hostInstance[1] : undefined
+
+    const rawUser = String(conn.user || conn.username || '')
+    const parsedDomain = String(conn.domain || '').trim()
+    let domain = parsedDomain
+    let userName = rawUser
+    if (!domain && rawUser.includes('\\')) {
+      const parts = rawUser.split('\\')
+      domain = parts[0]
+      userName = parts[1] || rawUser
+    }
+
+    const baseOptions: any = { encrypt: conn.encrypt ?? true, trustServerCertificate: conn.trustServerCertificate ?? true }
+    if (instanceName) baseOptions.instanceName = instanceName
+
+    const poolCfg = domain
+      ? {
+        server,
+        port,
+        database: conn.database || conn.db || '',
+        options: baseOptions,
+        authentication: {
+          type: 'ntlm',
+          options: { domain, userName, password: conn.password || '', workstation: os.hostname() },
+        },
+      }
+      : {
+        server,
+        port,
+        user: rawUser,
+        password: conn.password || '',
+        database: conn.database || conn.db || '',
+        options: baseOptions,
+      }
+
+    const pool = await new sql.ConnectionPool(poolCfg).connect()
+    try {
+      const req = new sql.Request(pool)
+      const tRes = await req.query("SELECT TABLE_NAME as name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME")
+      const tables = Array.isArray(tRes?.recordset) ? tRes.recordset.map((r: any) => r.name) : []
+
+      const headerTable = String((connector as any).table || '').trim() || null
+      const linesTable = String((connector as any).itemsMapping?.table || '').trim() || null
+
+      const quoteQualified = (identifier: string) => {
+        const raw = String(identifier || '').trim()
+        if (!raw) return raw
+        if (raw.includes('[') || raw.includes(']') || raw.includes('(') || raw.includes(')')) return raw
+        return raw
+          .split('.')
+          .filter(Boolean)
+          .map((part) => `[${part.replace(/]/g, ']]')}]`)
+          .join('.')
+      }
+
+      const normalizeForInfoSchema = (tableName: string | null): string | null => {
+        if (!tableName) return null
+        const raw = String(tableName).replace(/\[|\]/g, '')
+        const parts = raw.split('.').filter(Boolean)
+        return parts[parts.length - 1] || null
+      }
+
+      const getColumns = async (tableName: string | null) => {
+        const normalized = normalizeForInfoSchema(tableName)
+        if (!normalized) return []
+        const cReq = new sql.Request(pool)
+        cReq.input('t', sql.NVarChar, normalized)
+        const cRes = await cReq.query(`
+          SELECT COLUMN_NAME as name, DATA_TYPE as dataType
+          FROM INFORMATION_SCHEMA.COLUMNS
+          WHERE TABLE_NAME = @t
+          ORDER BY ORDINAL_POSITION
+        `)
+        return Array.isArray(cRes?.recordset) ? cRes.recordset : []
+      }
+
+      const getSample = async (tableName: string | null) => {
+        if (!tableName) return []
+        const sReq = new sql.Request(pool)
+        const sRes = await sReq.query(`SELECT TOP 3 * FROM ${quoteQualified(tableName)}`)
+        return Array.isArray(sRes?.recordset) ? sRes.recordset : []
+      }
+
+      const headerColumns = await getColumns(headerTable)
+      const lineColumns = await getColumns(linesTable)
+      const headerSample = await getSample(headerTable)
+      const lineSample = await getSample(linesTable)
+
+      const headerSet = new Set(headerColumns.map((c: any) => String(c.name).toUpperCase()))
+      const relationCandidates = lineColumns
+        .map((c: any) => String(c.name))
+        .filter((n: string) => headerSet.has(n.toUpperCase()))
+        .slice(0, 50)
+
+      return {
+        ok: true,
+        headerTable,
+        linesTable,
+        tables,
+        headerColumns,
+        lineColumns,
+        relationCandidates,
+        headerSample,
+        lineSample,
+      }
+    } finally {
+      try { await pool.close() } catch { }
+    }
+  } catch (err: any) {
+    return { ok: false, error: err?.message || String(err) }
+  }
+})
 import { InvoiceItem } from '../renderer/lib/types'
-import { initDB, fetchAllInvoices, upsertInvoicesIfNotExists, updateCertification, deleteInvoice, exportDB, clearDB, updateDownloadedPath } from './db/sqlite'
+import { initDB, fetchAllInvoices, upsertInvoicesIfNotExists, updateCertification, deleteInvoice, exportDB, clearDB, forceResetDB, updateDownloadedPath, getInvoiceStatus } from './db/sqlite'

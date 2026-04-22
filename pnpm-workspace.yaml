@@ -1,0 +1,7 @@
+ignoredBuiltDependencies:
+  - '@sap/hana-client'
+  - better-sqlite3
+  - core-js-pure
+  - electron
+  - keytar
+  - lzma-native

@@ -2,6 +2,7 @@ import { ERPClient, ERPConfig, Connector } from './types'
 import { OdooClient } from './clients/odoo-client'
 import { SageClient } from './clients/sage-client'
 import { SapClient } from './clients/sap-client'
+import { SipefSysClient } from './clients/sipef-sys-client'
 import { app } from 'electron'
 import * as path from 'path'
 import * as fs from 'fs'
@@ -28,7 +29,7 @@ function getConnectorsDir(): string {
     // Chemins via resourcesPath (packagé)
     resources ? path.join(resources, 'app', 'erp', 'connectors') : '',
     resources ? path.join(path.dirname(resources || ''), 'app', 'erp', 'connectors') : '',
-    resources ? path.join(resources, 'erp', 'connectors') : '', ,         // extraResources: erp/connectors
+    resources ? path.join(resources, 'erp', 'connectors') : '',         // extraResources: erp/connectors
     resources ? path.join(path.dirname(resources || ''), 'erp', 'connectors') : '',
 
     // Chemins source (développement)
@@ -209,6 +210,8 @@ export class ERPClientFactory {
         }
       case 'sap':
         return new SapClient(connector, config.connection)
+      case 'sipef-sys':
+        return new SipefSysClient(connector, config.connection)
 
       default:
         throw new Error(`Unsupported ERP type: ${connector.erpType}`)
@@ -219,4 +222,3 @@ export class ERPClientFactory {
     this.connectorsCache.clear()
   }
 }
-

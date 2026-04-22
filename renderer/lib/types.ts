@@ -60,6 +60,9 @@ export type InvoiceItem = {
 
     items: Item[]
     discount?: number | null
+
+    // Local DB fields
+    addedToDbDate?: string | null
 }
 
 export type Workstation = {
@@ -79,6 +82,7 @@ export type User = {
     firstname: string
     customer_id: number
     mac_address: string
+    tag: 'principal' | 'secondaire'
     customer: {
         id: number
         adress: string
@@ -87,6 +91,13 @@ export type User = {
         is_activated: boolean
         licence_expiration: number
         logo: { url: string } | null
-        is_licence_activated: boolean
+        is_licence_activated: boolean,
+        licence: {
+            id: number
+            label: string
+            cost: number
+            number_of_month: number
+            max_workstation: number
+        }
     }
 }

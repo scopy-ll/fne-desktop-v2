@@ -1,0 +1,124 @@
+{
+  "erpType": "sipef-sys",
+  "erpVersion": "1.0.0",
+  "connectorId": "sipef-sys-default",
+  "name": "SIPEF SYS - Connecteur par défaut",
+  "description": "Mapping standard pour SIPEF SYS (SQL Server)",
+  "connectionType": "mssql",
+  "externalConnectionType": "mssql",
+  "externalDatabase": "FNE_CENTRAL",
+  "connectionFields": {
+    "server": {
+      "type": "string",
+      "label": "Server",
+      "required": true,
+      "placeholder": "localhost"
+    },
+    "database": {
+      "type": "string",
+      "label": "Database",
+      "required": true,
+      "placeholder": "SIPEF_DB"
+    },
+    "user": {
+      "type": "string",
+      "label": "User",
+      "required": true,
+      "placeholder": "sa"
+    },
+    "password": {
+      "type": "password",
+      "label": "Password",
+      "required": true
+    }
+  },
+  "table": "FACTURE",
+  "orderByField": "IDFACTURE",
+  "fields": [
+    "IDFACTURE",
+    "NUMFACTURE",
+    "LIBTYPEFACTURE",
+    "MO_LIBELLE",
+    "CONDITION_VENTE",
+    "NUMFACT_PROFORMAT",
+    "COMPTE_CONTRIBUABLE",
+    "NOMCLIENT",
+    "TEL_CLT",
+    "EMAIL_CLT",
+    "NomSociete",
+    "LIBELLE_STATION"
+  ],
+  "fieldMapping": {
+    "id": "IDFACTURE",
+    "reference": "NUMFACTURE",
+    "invoiceType": "LIBTYPEFACTURE",
+    "paymentMethod": "MO_LIBELLE",
+    "template": "CONDITION_VENTE",
+    "isRne": "NUMFACT_PROFORMAT",
+    "rne": "NUMFACT_PROFORMAT",
+    "clientNcc": "COMPTE_CONTRIBUABLE",
+    "clientCompanyName": "NOMCLIENT",
+    "clientPhone": "TEL_CLT",
+    "clientEmail": "EMAIL_CLT",
+    "clientSellerName": "NomSociete",
+    "pointOfSale": "LIBELLE_STATION",
+    "establishment": "NomSociete"
+  },
+  "itemsMapping": {
+    "table": "DETAILFACTURE",
+    "relationField": "IDFACTURE",
+    "fields": [
+      "IDPRODUIT",
+      "IDFACTURE",
+      "CODEPRODUIT",
+      "DESIGNATIONS",
+      "QUANTITE",
+      "POIDS",
+      "POIDS_NET",
+      "PRIX_KG",
+      "MONTANT_TOTAL",
+      "MONTANT_NET"
+    ],
+    "mapping": {
+      "reference": "CODEPRODUIT",
+      "description": "DESIGNATIONS",
+      "quantity": "POIDS_NET",
+      "amount": "PRIX_KG"
+    },
+    "transformations": {
+      "quantity": "number",
+      "amount": "number",
+      "discount": "number|null",
+      "measurementUnit": "string"
+    },
+    "defaults": {
+      "taxes": "TVA",
+      "discount": null,
+      "customTaxes": null,
+      "measurementUnit": "KG"
+    }
+  },
+  "transformations": {
+    "id": "number",
+    "clientPhone": "string",
+    "discount": "number|null",
+    "isRne": "boolean"
+  },
+  "defaults": {
+    "commercialMessage": null,
+    "footer": null,
+    "customTaxes": null,
+    "foreignCurrency": null,
+    "foreignCurrencyRate": 1,
+    "discount": null,
+    "clientSellerName": null,
+    "pointOfSale": "SIPEF",
+    "establishment": "SIPEF",
+    "paymentMethod": "cash",
+    "invoiceType": "sale",
+    "template": "B2C",
+    "isRne": false,
+    "rne": null,
+    "clientNcc": null
+  }
+}

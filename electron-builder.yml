@@ -1,6 +1,6 @@
-appId: com.example.nextron
-productName: My Nextron App
-copyright: Copyright © 2018 Yoshihide Shiono
+appId: com.esphere.fneconnect
+productName: e-FANEL
+copyright: Copyright © 2024 e-SPHERE
 directories:
   output: dist
   buildResources: resources
@@ -22,3 +22,14 @@ publish:
   owner: scopy-II
   repo: fne-desktop-v2
   releaseType: release
+mac:
+  target:
+    - dmg
+    - zip
+  identity: null # Disable code signing for testing if no certs available
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

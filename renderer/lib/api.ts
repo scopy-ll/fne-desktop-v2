@@ -148,6 +148,63 @@ export function logout() {
   } catch { }
 }
 
+export async function verifyConfigCode(code: string): Promise<boolean> {
+  const token = getToken()
+  if (!token) throw new Error('Non authentifié')
+  if (!BASE_URL) throw new Error('NEXT_PUBLIC_BASE_URL non défini')
+
+  const url = joinUrl(BASE_URL, '/customer-config/verify-code')
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify({ code }),
+  })
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.message || 'Code incorrect')
+  }
+
+  const data = await res.json()
+  console.log("DATA", data);
+  
+  return !!data.ok || data.status === 'success' || !!data.valid
+}
+
+export async function fetchLicenceOffers() {
+  const token = getToken()
+  if (!token) throw new Error('Non authentifié')
+  if (!BASE_URL) throw new Error('NEXT_PUBLIC_BASE_URL non défini')
+
+  const url = joinUrl(BASE_URL, '/customer-licence/offres')
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+  })
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => '')
+    let message = `Récupération des offres échouée (${res.status})`
+    if (bodyText) {
+      try {
+        const err = JSON.parse(bodyText)
+        message = err?.message || message
+      } catch {
+        message = bodyText || message
+      }
+    }
+    throw new Error(message)
+  }
+
+  return await res.json()
+}
+
 
 const CERTIFY_URL = process.env.NEXT_PUBLIC_CERTIFY_URL || 'scopy/'
 
@@ -200,9 +257,23 @@ export async function sendForCertification(invoice: InvoiceItem) {
     throw new Error('Endpoint de certification non configuré')
   }
 
+  // Payment method mapping (MO_LIBELLE -> API expected values)
+  const mapPaymentMethod = (method: string): string => {
+    const m = String(method || '').toUpperCase().trim()
+    if (m === 'ESPECE') return 'cash'
+    if (m === 'CHEQUE') return 'check'
+    if (m === 'VIREMENT') return 'transfer'
+    if (m === 'TRAITE') return 'deferred'
+    if (m === 'MOBILE MONEY' || m === 'MOBILEMONEY') return 'mobile-money'
+    if (m.includes('CARTE')) return 'card'
+    return method // fallback to original if no match
+  }
+
   const body: any = {
     ...invoice,
-    isRne: invoice.isRne ? 'true' : 'false',
+    paymentMethod: mapPaymentMethod(invoice.paymentMethod),
+    // isRne: invoice.isRne ? 'true' : 'false',
+    isRne: invoice.isRne,
     pointOfSale: (cfgExtras.pointOfSale || invoice.pointOfSale || 'Caisse 1'),
     establishment: (cfgExtras.establishment || invoice.establishment || 'FNE'),
     commercialMessage: (cfgExtras.commercialMessage ?? invoice.commercialMessage ?? null),
@@ -212,6 +283,7 @@ export async function sendForCertification(invoice: InvoiceItem) {
       taxes: Array.isArray(item.taxes) ? item.taxes : [item.taxes],
     })),
   };
+  console.log('---body---', body);
 
   baseHeaders['Authorization'] = `Bearer ${apiKey}`
   const certifyRes = await fetch(CERTIFY_URL, {
@@ -241,10 +313,7 @@ export async function sendForCertification(invoice: InvoiceItem) {
   const registerRes = await fetch(registerUrl, {
     method: 'POST',
     headers: baseHeaders,
-    body: JSON.stringify({
-      "reference_facture": invoice.reference,
-      "url_facture": data.token
-    }),
+    body: JSON.stringify({}),
   })
   if (!registerRes.ok) {
     const bodyText = await registerRes.text().catch(() => '')

@@ -86,8 +86,8 @@ export async function syncInvoices(): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await window.ipc.invoke('sync-invoices')
     if (res && res.ok){
-      console.log('----original-invoices----', res.original_records);
-      console.log('----mapped-invoices----', res.mapped_records);
+      // console.log('----original-invoices----', res.original_records);
+      // console.log('----mapped-invoices----', res.mapped_records);
       return { ok: true }
     }
     return { ok: false, error: res?.error || 'Échec de synchronisation (raison inconnue)' }

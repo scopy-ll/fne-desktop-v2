@@ -1,11 +1,28 @@
 {
   "private": true,
-  "name": "fne-connect",
-  "productName": "FNE CONNECT",
-  "description": "FNE CONNECT Application",
-  "version": "1.0.0",
+  "name": "e-fanel",
+  "productName": "e-FANEL",
+  "description": "e-FANEL Application",
+  "version": "1.0.6",
   "author": "e-SPHERE",
   "main": "app/background.js",
+  "build": {
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://upload-efanel.e-sphereci.com/updates/"
+      }
+    ]
+  },
   "scripts": {
     "dev": "nextron",
     "prebuild": "node scripts/copy-connectors.js",
@@ -15,6 +32,8 @@
     "build:win32": "nextron build --win --ia32",
     "build:win64": "nextron build --win --x64",
     "build:mac:universal": "nextron build --mac --universal",
+    "publish:mac": "nextron build --mac --publish always",
+    "publish:win": "nextron build --win --publish always",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
@@ -25,15 +44,19 @@
     "@radix-ui/react-dialog": "^1.1.15",
     "@sap/hana-client": "^2.16.23",
     "better-sqlite3": "^12.4.1",
+    "builder-util-runtime": "^9.5.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "electron-log": "^5.4.3",
     "electron-serve": "^1.3.0",
     "electron-store": "^8.2.0",
-    "electron-updater": "^6.6.2",
+    "electron-updater": "^6.8.3",
     "keytar": "^7.9.0",
     "lucide-react": "^0.553.0",
     "mssql": "^9.1.1",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.16.3",
+    "qrcode": "^1.5.4",
     "recharts": "^3.6.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
@@ -45,6 +68,7 @@
     "autoprefixer": "^10.4.19",
     "electron": "^34.0.0",
     "electron-builder": "^24.13.3",
+    "electron-rebuild": "^3.2.9",
     "next": "^14.2.4",
     "nextron": "^9.5.0",
     "postcss": "^8.4.38",
@@ -52,5 +76,14 @@
     "react-dom": "^18.3.1",
     "tailwindcss": "^3.4.3",
     "typescript": "^5.7.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "better-sqlite3",
+      "keytar",
+      "@sap/hana-client",
+      "lzma-native"
+    ]
   }
 }

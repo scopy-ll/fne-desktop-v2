@@ -17,6 +17,7 @@ import {
   Chip,
   CircularProgress,
   IconButton,
+  Popover,
 } from '@mui/material'
 import {
   Security as SecurityIcon,
@@ -34,12 +35,18 @@ import {
 import {
   ContentCopy as ContentCopyIcon,
   Refresh as RefreshIcon,
+  CalendarMonth as CalendarIcon,
+  ChevronLeft as ChevronLeftIcon,
+  ChevronRight as ChevronRightIcon,
 } from '@mui/icons-material'
 import { getToken, fetchWorkstations, addWorkstation, updateWorkstation, deleteWorkstation, updateWorkstationPassword } from '../lib/api'
 import { fetchInvoices } from '../lib/erpXmlRpc'
 import { Workstation } from '../lib/types'
 import { useToast } from '../components/ToastContext'
+import CompanyIdentity from '../components/CompanyIdentity'
+import PageHeader from '../components/PageHeader'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
+import { Tooltip as MuiTooltip } from '@mui/material'
 
 export default function WorkstationsPage() {
   const [mainWorkstation, setMainWorkstation] = useState<Workstation | null>(null)
@@ -55,6 +62,30 @@ export default function WorkstationsPage() {
   const [activityBuckets, setActivityBuckets] = useState<number[]>([])
   const [activityLabels, setActivityLabels] = useState<string[]>([])
   const [activityList, setActivityList] = useState<Array<{ reference: string; token: string; date: string }>>([])
+  const [activityInvoices, setActivityInvoices] = useState<any[]>([])
+  const [activityStartDate, setActivityStartDate] = useState<string>('')
+  const [activityEndDate, setActivityEndDate] = useState<string>('')
+  const [activityDateAnchorEl, setActivityDateAnchorEl] = useState<HTMLElement | null>(null)
+  const [calYear, setCalYear] = useState<number>(new Date().getFullYear())
+  const [calMonth, setCalMonth] = useState<number>(new Date().getMonth())
+  const [tempStart, setTempStart] = useState<Date | null>(null)
+  const [tempEnd, setTempEnd] = useState<Date | null>(null)
+  function getDefaultTwoMonthsRange() {
+    const now = new Date()
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const toYMD = (d: Date) => {
+      const y = d.getFullYear()
+      const m = String(d.getMonth() + 1).padStart(2, '0')
+      const dd = String(d.getDate()).padStart(2, '0')
+      return `${y}-${m}-${dd}`
+    }
+    return { startStr: toYMD(start), endStr: toYMD(end), start, end }
+  }
+  function isDefaultSelected() {
+    const { startStr, endStr } = getDefaultTwoMonthsRange()
+    return activityStartDate === startStr && activityEndDate === endStr
+  }
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<{ firstname: string; lastname: string; username: string; password: string; confirm: string }>({
@@ -216,6 +247,167 @@ export default function WorkstationsPage() {
     return { buckets, labels }
   }
 
+  function getCertDate(d: any): Date | null {
+    const raw = d.certifiedDate || d.certified_date || d.date_certif || d.certifiedAt
+    if (!raw) return null
+    const dt = new Date(raw)
+    return isNaN(dt.getTime()) ? null : dt
+  }
+
+  function ymdToDate(s: string, endOfDay = false): Date | null {
+    if (!s) return null
+    const [y, m, d] = s.split('-').map((x) => Number(x))
+    if (!y || !m || !d) return null
+    const dt = new Date(y, m - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0)
+    return isNaN(dt.getTime()) ? null : dt
+  }
+
+  function generateDailyActivity(invoices: any[], start: Date, end: Date) {
+    const days: string[] = []
+    const buckets: number[] = []
+    const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+    const last = new Date(end.getFullYear(), end.getMonth(), end.getDate())
+    while (cur.getTime() <= last.getTime()) {
+      days.push(cur.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }))
+      buckets.push(0)
+      cur.setDate(cur.getDate() + 1)
+    }
+    invoices.forEach((inv) => {
+      const d = getCertDate(inv)
+      if (!d) return
+      const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+      if (dd.getTime() < new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()) return
+      if (dd.getTime() > new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime()) return
+      const idx = Math.round((dd.getTime() - new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()) / (1000 * 60 * 60 * 24))
+      if (idx >= 0 && idx < buckets.length) buckets[idx]++
+    })
+    return { buckets, labels: days }
+  }
+
+  function recomputeActivityData() {
+    const start = ymdToDate(activityStartDate || '')
+    const end = ymdToDate(activityEndDate || '', true)
+    if (start && end && start.getTime() <= end.getTime()) {
+      const filtered = activityInvoices.filter((d) => {
+        const dt = getCertDate(d)
+        return dt && dt.getTime() >= start.getTime() && dt.getTime() <= end.getTime()
+      })
+      const { buckets, labels } = generateDailyActivity(activityInvoices, start, end)
+      setActivityBuckets(buckets)
+      setActivityLabels(labels)
+      const list = filtered
+        .map((d: any) => ({
+          reference: d.reference,
+          token: d.token,
+          date: d.certifiedDate || d.certified_date || d.date_certif || d.certifiedAt || new Date().toISOString(),
+        }))
+        .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      setActivityList(list)
+    } else {
+      const { buckets, labels } = generateHourlyActivity(activityInvoices)
+      setActivityBuckets(buckets)
+      setActivityLabels(labels)
+      const list = activityInvoices
+        .map((d: any) => ({
+          reference: d.reference,
+          token: d.token,
+          date: d.certifiedDate || d.certified_date || d.date_certif || d.certifiedAt || new Date().toISOString(),
+        }))
+        .sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      setActivityList(list)
+    }
+  }
+
+  useEffect(() => {
+    recomputeActivityData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activityStartDate, activityEndDate, activityInvoices])
+
+  const handleActivityDateClick = (event: React.MouseEvent<HTMLElement>) => {
+    setActivityDateAnchorEl(event.currentTarget)
+    const base = activityStartDate ? ymdToDate(activityStartDate) || new Date() : new Date()
+    setCalYear(base.getFullYear())
+    setCalMonth(base.getMonth())
+    setTempStart(ymdToDate(activityStartDate || '') || null)
+    setTempEnd(ymdToDate(activityEndDate || '') || null)
+  }
+  const handleActivityDateClose = () => setActivityDateAnchorEl(null)
+  const resetToDefaultYear = () => {
+    const { startStr, endStr } = getDefaultTwoMonthsRange()
+    setActivityStartDate(startStr)
+    setActivityEndDate(endStr)
+  }
+
+  function getMonthMatrix(year: number, month: number): Array<Date | null> {
+    const first = new Date(year, month, 1)
+    const firstWeekday = (first.getDay() + 6) % 7
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const cells: Array<Date | null> = []
+    for (let i = 0; i < firstWeekday; i++) cells.push(null)
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d))
+    while (cells.length % 7 !== 0) cells.push(null)
+    while (cells.length < 42) cells.push(null)
+    return cells
+  }
+
+  function withinRange(d: Date, s: Date | null, e: Date | null) {
+    if (!s || !e) return false
+    const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const ss = new Date(s.getFullYear(), s.getMonth(), s.getDate()).getTime()
+    const ee = new Date(e.getFullYear(), e.getMonth(), e.getDate()).getTime()
+    return dd >= ss && dd <= ee
+  }
+
+  function isSameDay(a: Date | null, b: Date | null) {
+    if (!a || !b) return false
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  }
+
+  const handlePrevMonth = () => {
+    const m = calMonth - 1
+    if (m < 0) {
+      setCalMonth(11)
+      setCalYear(calYear - 1)
+    } else {
+      setCalMonth(m)
+    }
+  }
+  const handleNextMonth = () => {
+    const m = calMonth + 1
+    if (m > 11) {
+      setCalMonth(0)
+      setCalYear(calYear + 1)
+    } else {
+      setCalMonth(m)
+    }
+  }
+  const handleDayClick = (d: Date) => {
+    if (!tempStart || (tempStart && tempEnd)) {
+      setTempStart(d)
+      setTempEnd(null)
+    } else {
+      const s = new Date(tempStart.getFullYear(), tempStart.getMonth(), tempStart.getDate())
+      const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+      if (dd.getTime() < s.getTime()) {
+        setTempStart(d)
+      } else {
+        setTempEnd(d)
+      }
+    }
+  }
+  const applyRange = () => {
+    if (!tempStart || !tempEnd) return
+    const toYMD = (dt: Date) => {
+      const y = dt.getFullYear()
+      const m = String(dt.getMonth() + 1).padStart(2, '0')
+      const d = String(dt.getDate()).padStart(2, '0')
+      return `${y}-${m}-${d}`
+    }
+    setActivityStartDate(toYMD(tempStart))
+    setActivityEndDate(toYMD(tempEnd))
+    handleActivityDateClose()
+  }
+
   async function openActivity(ws: Workstation) {
     setActivityWs(ws)
     setActivityOpen(true)
@@ -224,17 +416,12 @@ export default function WorkstationsPage() {
       const inv = await fetchInvoices()
       const filtered = inv.filter((d: any) => d.certifiedState === 'certified' && Number(d.workstation_id) === Number(ws.id))
 
-      const { buckets, labels } = generateHourlyActivity(filtered)
-      setActivityBuckets(buckets)
-      setActivityLabels(labels)
-
-      const list = filtered.map((d: any) => ({
-        reference: d.reference,
-        token: d.token,
-        date: d.certifiedDate || d.certified_date || d.date_certif || d.certifiedAt || new Date().toISOString()
-      })).sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime())
-
-      setActivityList(list)
+      setActivityInvoices(filtered)
+      const { startStr, endStr, start } = getDefaultTwoMonthsRange()
+      setActivityStartDate(startStr)
+      setActivityEndDate(endStr)
+      setCalYear(start.getFullYear())
+      setCalMonth(start.getMonth())
     } catch (e) {
       console.error(e)
     }
@@ -244,19 +431,20 @@ export default function WorkstationsPage() {
   return (
     <Box>
       <Head>
-        <title>Postes de travail - FNE CONNECT</title>
+        <title>Postes de travail - e-FANEL</title>
       </Head>
       <Card elevation={0} sx={{ border: 'none', borderRadius: 0, mb: 3, bgcolor: '#f3f6f9' }}>
         <CardHeader
           title={
-            <Typography variant="h4" sx={{ fontWeight: 700, color: '#333333', fontSize: { xs: '1.25rem', sm: '1.75rem' } }}>
-              Postes de travail
-            </Typography>
+            <PageHeader title="Postes de travail" />
+          }
+          action={
+            <Box sx={{ mt: 1, mr: 2 }}>
+              <CompanyIdentity />
+            </Box>
           }
           subheader={
-            <Typography variant="body1" sx={{ color: '#666666', fontSize: { xs: '0.75rem', sm: '0.875rem' }, mt: 1 }}>
-              Gérez les postes de travail de l'entreprise
-            </Typography>
+            <PageHeader title="" subtitle="Gérez les postes de travail de l'entreprise" />
           }
           sx={{ bgcolor: '#f3f6f9', py: 2.5, px: 0 }}
         />
@@ -310,7 +498,7 @@ export default function WorkstationsPage() {
                               <SettingsIcon sx={{ color: '#9ca3af' }} />
                             </Button>
                           )}
-                          {isPrincipal() && (
+                          {(isCurrent(ws) || isPrincipal()) && (
                             <Button
                               onClick={() => openActivity(ws)}
                               size="small"
@@ -476,10 +664,113 @@ export default function WorkstationsPage() {
             </Button>
           </Box>
           <Box sx={{ py: 2, display: 'flex', flexDirection: 'column', gap: 2, flex: 1, overflow: 'auto' }}>
-            <Box sx={{ px: 2, py: 2, bgcolor: '#ffffff', borderRadius: 1 }}>
-              <Typography sx={{ fontWeight: 600, color: '#333333', mb: 2, fontSize: '0.9rem' }}>
-                Activité récente (24h)
-              </Typography>
+            <Box sx={{ px: 2, py: 2, bgcolor: '#ffffff' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                <Typography sx={{ fontWeight: 600, color: '#333333', fontSize: '0.9rem' }}>
+                  Activité sur la période
+                </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Button
+                    variant="outlined"
+                    onClick={handleActivityDateClick}
+                    startIcon={<CalendarIcon />}
+                    sx={{
+                      height: 28,
+                      textTransform: 'none',
+                      borderColor: '#e5e7eb',
+                      color: '#333',
+                      bgcolor: '#fff',
+                      fontSize: '0.75rem',
+                      '&:hover': { bgcolor: '#f9fafb', borderColor: '#d1d5db' },
+                    }}
+                  >
+                    {activityStartDate || activityEndDate
+                      ? activityStartDate === activityEndDate
+                        ? activityStartDate
+                        : `${activityStartDate} - ${activityEndDate}`
+                      : 'Période'}
+                  </Button>
+                {!isDefaultSelected() && activityStartDate && activityEndDate ? (
+                  <MuiTooltip title="Réinitialiser à 2 derniers mois">
+                    <IconButton
+                      onClick={resetToDefaultYear}
+                      size="small"
+                      sx={{ color: '#3b82f6' }}
+                      aria-label="Réinitialiser"
+                    >
+                      <RefreshIcon />
+                    </IconButton>
+                  </MuiTooltip>
+                ) : null}
+                </Box>
+
+                <Popover
+                  open={Boolean(activityDateAnchorEl)}
+                  anchorEl={activityDateAnchorEl}
+                  onClose={handleActivityDateClose}
+                  anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                  transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                  PaperProps={{ sx: { width: 460, p: 0, border: '0.5px solid #e5e7eb' } }}
+                >
+                  <Box sx={{ p: 2 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                      <IconButton size="small" onClick={handlePrevMonth} sx={{ color: '#666' }}>
+                        <ChevronLeftIcon />
+                      </IconButton>
+                      <Typography sx={{ fontWeight: 600, color: '#333', fontSize: '0.9rem' }}>
+                        {new Date(calYear, calMonth, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+                      </Typography>
+                      <IconButton size="small" onClick={handleNextMonth} sx={{ color: '#666' }}>
+                        <ChevronRightIcon />
+                      </IconButton>
+                    </Box>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, mb: 1 }}>
+                      {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((w, i) => (
+                        <Box key={i} sx={{ textAlign: 'center', fontSize: '0.75rem', color: '#6b7280' }}>{w}</Box>
+                      ))}
+                    </Box>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5 }}>
+                      {getMonthMatrix(calYear, calMonth).map((cell, idx) => {
+                        if (!cell) return <Box key={idx} sx={{ height: 32 }} />
+                        const selectedStart = isSameDay(cell, tempStart)
+                        const selectedEnd = isSameDay(cell, tempEnd)
+                        const inRange = withinRange(cell, tempStart, tempEnd)
+                        return (
+                          <Button
+                            key={idx}
+                            onClick={() => handleDayClick(cell)}
+                            sx={{
+                              minWidth: 0,
+                              height: 32,
+                              borderRadius: selectedStart || selectedEnd ? 1 : 0.5,
+                              bgcolor: selectedStart || selectedEnd ? '#3b82f6' : inRange ? '#dbeafe' : '#fff',
+                              color: selectedStart || selectedEnd ? '#fff' : '#374151',
+                              border: '1px solid',
+                              borderColor: selectedStart || selectedEnd ? '#3b82f6' : '#e5e7eb',
+                              '&:hover': {
+                                bgcolor: selectedStart || selectedEnd ? '#2563eb' : '#f3f4f6',
+                                borderColor: '#d1d5db',
+                              },
+                            }}
+                          >
+                            {cell.getDate()}
+                          </Button>
+                        )
+                      })}
+                    </Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <Button
+                        onClick={applyRange}
+                        variant="contained"
+                        disabled={!tempStart || !tempEnd}
+                        sx={{ textTransform: 'none', borderRadius: 0.5 }}
+                      >
+                        Appliquer
+                      </Button>
+                    </Box>
+                  </Box>
+                </Popover>
+              </Box>
               <Box sx={{ width: '100%', height: 200 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={activityLabels.map((l, i) => ({ label: l, count: activityBuckets[i] }))}>

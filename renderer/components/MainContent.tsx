@@ -13,8 +13,8 @@ export default function MainContent({ children }: MainContentProps) {
       component="main"
       sx={{
         flexGrow: 1,
-        height: `calc(100vh - ${headerHeight}px)`,
         bgcolor: '#f5f7fa',
+        minHeight: 0,
         overflow: 'auto',
         p: { xs: 1.5, sm: 2, md: 3 },
       }}
@@ -23,4 +23,3 @@ export default function MainContent({ children }: MainContentProps) {
     </Box>
   )
 }
-

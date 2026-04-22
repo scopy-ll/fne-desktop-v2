@@ -1,3 +1,4 @@
+import fs from 'fs'
 import path from 'path'
 import Database from 'better-sqlite3'
 import { app } from 'electron'
@@ -6,10 +7,19 @@ type InvoiceJSON = Record<string, any>
 
 let db: Database.Database | null = null
 
-export function initDB() {
-  if (db) return db
+function getDbPaths() {
   const userData = app.getPath('userData')
   const dbPath = path.join(userData, 'fne.sqlite')
+  return {
+    dbPath,
+    walPath: `${dbPath}-wal`,
+    shmPath: `${dbPath}-shm`,
+  }
+}
+
+export function initDB() {
+  if (db) return db
+  const { dbPath } = getDbPaths()
   db = new Database(dbPath)
 
   db.pragma('journal_mode = WAL')
@@ -54,6 +64,7 @@ export function fetchAllInvoices(): any[] {
       token: r.token || invoice.token || null,
       filePath: r.file_path || null,
       workstation_id: r.workstation_id || null,
+      addedToDbDate: r.created_at || null,
     }
   })
 }
@@ -91,6 +102,11 @@ export function updateDownloadedPath(id: number, filePath: string) {
   stmt.run(filePath, id)
 }
 
+export function getInvoiceStatus(id: number): { etat_certif: number } | null {
+  if (!db) throw new Error('DB not initialized')
+  return db.prepare('SELECT etat_certif FROM facture WHERE id = ?').get(id) as any
+}
+
 export function updateInvoiceJSON(id: number, updater: (invoice: InvoiceJSON) => InvoiceJSON) {
   if (!db) throw new Error('DB not initialized')
   const select = db.prepare('SELECT invoice_json FROM facture WHERE id = ?')
@@ -111,8 +127,7 @@ export function deleteInvoice(id: number) {
 
 export function exportDB(): { path: string } {
   if (!db) throw new Error('DB not initialized')
-  const userData = app.getPath('userData')
-  const dbPath = path.join(userData, 'fne.sqlite')
+  const { dbPath } = getDbPaths()
   return { path: dbPath }
 }
 
@@ -120,4 +135,18 @@ export function clearDB() {
   if (!db) throw new Error('DB not initialized')
   db.exec('DELETE FROM facture')
   db.exec('VACUUM')
+}
+
+export function forceResetDB(): void {
+  const { dbPath, walPath, shmPath } = getDbPaths()
+  try {
+    if (db) {
+      try { db.close() } catch { }
+      db = null
+    }
+  } catch { }
+  try { if (fs.existsSync(walPath)) fs.rmSync(walPath, { force: true }) } catch { }
+  try { if (fs.existsSync(shmPath)) fs.rmSync(shmPath, { force: true }) } catch { }
+  try { if (fs.existsSync(dbPath)) fs.rmSync(dbPath, { force: true }) } catch { }
+  initDB()
 }

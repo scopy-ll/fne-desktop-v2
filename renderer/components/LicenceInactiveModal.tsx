@@ -76,8 +76,10 @@ export default function LicenceInactiveModal() {
     const isLicenceActive = user?.customer?.is_licence_activated ?? false
     if (user && !isLicenceActive) {
       setOpen(true)
-      // Fetch location when modal opens
-      fetchLocation()
+      // Fetch location when modal opens only if user is principal
+      if (user.tag === 'principal') {
+        fetchLocation()
+      }
     } else {
       setOpen(false)
     }

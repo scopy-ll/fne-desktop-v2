@@ -1,8 +1,7 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
     Box,
     Typography,
-    Divider,
     useTheme,
     useMediaQuery,
     IconButton,
@@ -12,11 +11,19 @@ import {
     LocationOn as LocationOnIcon,
     CalendarToday as CalendarTodayIcon,
     Menu as MenuIcon,
+    SignalWifi4Bar as Wifi4BarIcon,
+    SignalWifi2Bar as Wifi2BarIcon,
+    SignalWifi1Bar as Wifi1BarIcon,
+    SignalWifiOff as WifiOffIcon,
+    ArrowForwardIos as ArrowForwardIcon,
+    SystemUpdate as UpdateIcon,
 } from '@mui/icons-material'
 import { getUser } from '../lib/api'
-import { useRouter } from 'next/router'
 import { useAuth } from './AuthContext'
 import { User } from '../lib/types'
+import { useNetwork } from '../hooks/useNetwork'
+import CompanyIdentity from './CompanyIdentity'
+import pkg from '../../package.json'
 
 const headerHeight = 56
 
@@ -25,16 +32,33 @@ type HeaderProps = {
 }
 
 export default function Header({ onMenuClick }: HeaderProps) {
-    const router = useRouter()
     const theme = useTheme()
     const isMobile = useMediaQuery(theme.breakpoints.down('md'))
-    const [mounted, setMounted] = React.useState(false)
+    const [mounted, setMounted] = useState(false)
     const { user: contextUser } = useAuth()
-    
+    const { netQuality } = useNetwork()
+    const [updateAvailable, setUpdateAvailable] = useState(false)
+    const [nextVersion, setNextVersion] = useState('')
+
     useEffect(() => {
         setMounted(true)
+
+        const removeListener = (window as any).ipc?.on('update-available', (info: any) => {
+            setUpdateAvailable(true)
+            setNextVersion(info?.version || '')
+        })
+
+        return () => {
+            if (removeListener) removeListener()
+        }
     }, [])
-    
+
+    const handleUpdateClick = () => {
+        // Just trigger the modal opening by re-sending the event locally or via a custom event
+        window.dispatchEvent(new CustomEvent('open-update-modal'))
+    }
+
+
     // Use context user if available, otherwise fallback to localStorage user
     // Only access localStorage after mount to avoid hydration mismatch
     const user = contextUser || (mounted ? getUser<User>() : null)
@@ -56,7 +80,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
             const now = new Date()
             date.setHours(0, 0, 0, 0)
             now.setHours(0, 0, 0, 0)
-            
+
             const diffTime = date.getTime() - now.getTime()
             const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
 
@@ -108,7 +132,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
                         <MenuIcon />
                     </IconButton>
                 )}
-                <Box
+                {/* <Box
                     sx={{
                         width: { xs: 32, sm: 40 },
                         height: { xs: 32, sm: 40 },
@@ -146,81 +170,70 @@ export default function Header({ onMenuClick }: HeaderProps) {
                             border: '2px solid #ffffff',
                         }}
                     />
-                </Box>
+                </Box> */}
                 <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333', fontSize: { xs: '0.875rem', sm: '1rem' }, display: { xs: 'none', sm: 'block' } }}>
-                   FNE CONNECT
+                    e-FANEL
+                    <Box component="span" sx={{ fontSize: '0.7rem', color: '#666666', ml: 1, fontWeight: 400 }}>
+                        v{pkg.version}
+                    </Box>
                 </Typography>
+
+                {updateAvailable && (
+                    <Box
+                        onClick={handleUpdateClick}
+                        sx={{
+                            ml: 2,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 0.8,
+                            bgcolor: '#1e293b',
+                            color: '#ffffff',
+                            px: 1.5,
+                            py: 0.5,
+                            borderRadius: 10,
+                            cursor: 'pointer',
+                            transition: 'all 0.2s',
+                            '&:hover': {
+                                bgcolor: '#0f172a',
+                                transform: 'scale(1.02)',
+                            },
+                        }}
+                    >
+                        <Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>
+                            Mettre à jour vers la <Box component="span" sx={{ color: '#2dd4bf', fontWeight: 700 }}>v{nextVersion || '...'}</Box>
+                        </Typography>
+                        <ArrowForwardIcon sx={{ fontSize: 12, color: '#64748b' }} />
+                    </Box>
+                )}
             </Box>
 
             {/* Right Section */}
             <Box sx={{ flexGrow: 1 }} />
             {mounted && (
                 <Box sx={{ display: 'flex', alignItems: 'stretch', height: '100%', overflow: 'hidden' }}>
-                    {/* Company Identity (Logo OR Name) */}
-                    {!isMobile && (
-                        user?.customer?.logo?.url ? (
-                            <>
-                                <Box
-                                    sx={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 1,
-                                        px: { xs: 1, sm: 2 },
-                                        height: '100%',
-                                        // borderLeft: '1px solid #e5e7eb',
-                                    }}
-                                >
-                                    <Box
-                                        component="img"
-                                        src={user.customer.logo.url}
-                                        alt="Logo"
-                                        sx={{
-                                            height: 32,
-                                            maxWidth: 120,
-                                            objectFit: 'contain',
-                                        }}
-                                    />
-                                </Box>
-                            </>
-                        ) : user?.customer?.company_name ? (
-                            <>
-                                <Box
-                                    sx={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 1,
-                                        px: { xs: 1, sm: 2 },
-                                        height: '100%',
-                                        // borderLeft: '1px solid #e5e7eb',
-                                    }}
-                                >
-                                    <BusinessIcon sx={{ fontSize: { xs: 16, sm: 18 }, color: '#666666' }} />
-                                    <Typography sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' }, color: '#666666', fontWeight: 500, display: { xs: 'none', md: 'block' } }}>
-                                        {user.customer.company_name}
-                                    </Typography>
-                                </Box>
-                            </>
-                        ) : null
-                    )}
-                    {/* Company Address */}
-                    {!isMobile && user?.customer?.adress && (
-                        <>
-                            <Box
-                                sx={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 1,
-                                    px: { xs: 1, sm: 2 },
-                                    height: '100%',
-                                }}
-                            >
-                                <LocationOnIcon sx={{ fontSize: { xs: 16, sm: 18 }, color: '#666666' }} />
-                                <Typography sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' }, color: '#666666', display: { xs: 'none', lg: 'block' } }}>
-                                    {user.customer.adress}
-                                </Typography>
-                            </Box>
-                        </>
-                    )}
+                    {/* Connectivity Indicator */}
+                    <Box
+                        sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1,
+                            px: { xs: 1, sm: 2 },
+                            height: '100%',
+                        }}
+                    >
+                        {netQuality === 'good' ? (
+                            <Wifi4BarIcon sx={{ fontSize: { xs: 18, sm: 20 }, color: '#10b981' }} />
+                        ) : netQuality === 'medium' ? (
+                            <Wifi2BarIcon sx={{ fontSize: { xs: 18, sm: 20 }, color: '#f59e0b' }} />
+                        ) : netQuality === 'poor' ? (
+                            <Wifi1BarIcon sx={{ fontSize: { xs: 18, sm: 20 }, color: '#ef4444' }} />
+                        ) : (
+                            <WifiOffIcon sx={{ fontSize: { xs: 18, sm: 20 }, color: '#ef4444' }} />
+                        )}
+                        <Typography sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' }, color: '#666666', display: { xs: 'none', sm: 'block' } }}>
+                            Connexion
+                        </Typography>
+                    </Box>
                     {/* Licence Status */}
                     {!isMobile && (
                         <>
@@ -235,8 +248,8 @@ export default function Header({ onMenuClick }: HeaderProps) {
                             >
                                 <Box
                                     sx={{
-                                        width: 8,
-                                        height: 8,
+                                        width: 12,
+                                        height: 12,
                                         borderRadius: '50%',
                                         bgcolor: isLicenceActive ? '#10b981' : '#ef4444',
                                         ...(isLicenceActive && {

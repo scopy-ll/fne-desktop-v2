@@ -1,4 +1,4 @@
-import { InvoiceItem, Item } from '../../renderer/lib/types-2'
+import { InvoiceItem, Item } from '../../renderer/lib/types'
 import { Connector, ERPRecord } from './types'
 
 export class ERPMapper {
@@ -165,4 +165,3 @@ export class ERPMapper {
     }
   }
 }
-

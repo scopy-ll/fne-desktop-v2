@@ -49,11 +49,15 @@ import {
   Save as SaveKeyIcon,
   Refresh as RefreshIcon,
   Business as BusinessIcon,
+  QrCode as QrCodeIcon,
 } from '@mui/icons-material'
 import { getToken } from '../lib/api'
 import { useAuth } from '../components/AuthContext'
 import { useToast } from '../components/ToastContext'
 import { ERPConfig, Connector, ERPType } from '../lib/erp-types'
+import CompanyIdentity from '../components/CompanyIdentity'
+import PageHeader from '../components/PageHeader'
+import ConfigLock from '../components/ConfigLock'
 import {
   Select,
   MenuItem,
@@ -78,6 +82,9 @@ export default function Template3ConfigPage() {
   const [showApiKey, setShowApiKey] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [activeTab, setActiveTab] = useState(0)
+  const [stickerConfig, setStickerConfig] = useState({ x: 475, y: 24, scale: 1 })
+  const [stickerPreviewPath, setStickerPreviewPath] = useState<string | null>(null)
+  const [previewLoading, setStickerPreviewLoading] = useState(false)
   const [encryptionKey, setEncryptionKey] = useState<string | null>(null)
   const [newEncryptionKey, setNewEncryptionKey] = useState('')
   const [showEncryptionKey, setShowEncryptionKey] = useState(false)
@@ -91,13 +98,24 @@ export default function Template3ConfigPage() {
   const [importing, setImporting] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [connectionValues, setConnectionValues] = useState<Record<string, any>>({})
+  const [isLocked, setIsLocked] = useState(true)
   const showToast = useToast()
   const [resetDbModalOpen, setResetDbModalOpen] = useState(false)
   const [exportingDb, setExportingDb] = useState(false)
   const [clearingDb, setClearingDb] = useState(false)
   const [testingConn, setTestingConn] = useState(false)
   const [requiredConfigModal, setRequiredConfigModal] = useState<{ open: boolean, missing: string[], erpName?: string }>({ open: false, missing: [], erpName: '' })
-  const [schemaModal, setSchemaModal] = useState<{ open: boolean, header?: string | null, lines?: string | null, tables?: string[], columns?: any[] }>({ open: false })
+  const [schemaModal, setSchemaModal] = useState<{
+    open: boolean
+    header?: string | null
+    lines?: string | null
+    tables?: string[]
+    headerColumns?: { name: string, dataType: string }[]
+    lineColumns?: { name: string, dataType: string }[]
+    relationCandidates?: string[]
+    headerSample?: Record<string, any>[]
+    lineSample?: Record<string, any>[]
+  }>({ open: false })
 
   // Confirm modal state
   const [confirmModal, setConfirmModal] = useState<{
@@ -128,13 +146,42 @@ export default function Template3ConfigPage() {
   useEffect(() => {
     const t = String(router.query.tab || '').toLowerCase()
     if (t) {
-      const map: Record<string, number> = { erp: 0, db: 1, fne: 2, sec: 3 }
+      const map: Record<string, number> = { erp: 0, db: 1, fne: 2, sticker: 3, sec: 3 }
       const idx = map[t]
       if (idx !== undefined && idx !== activeTab) {
         setActiveTab(idx)
       }
     }
   }, [router.query.tab])
+
+  // Sticker preview effect
+  /*
+  useEffect(() => {
+    if (activeTab === 3) {
+      const timer = setTimeout(() => {
+        updateStickerPreview()
+      }, 500)
+      return () => clearTimeout(timer)
+    }
+  }, [stickerConfig, activeTab])
+  */
+
+  async function updateStickerPreview() {
+    try {
+      setStickerPreviewLoading(true)
+      const res = await (window as any).ipc.invoke('get-sticker-preview', stickerConfig)
+      if (res && res.ok && res.filePath) {
+        const dataRes = await (window as any).ipc.invoke('read-file-as-data-url', res.filePath)
+        if (dataRes && dataRes.ok && dataRes.url) {
+          setStickerPreviewPath(dataRes.url)
+        }
+      }
+    } catch (e) {
+      console.error('Failed to get sticker preview', e)
+    } finally {
+      setStickerPreviewLoading(false)
+    }
+  }
 
   async function checkEncryptionStatus() {
     try {
@@ -200,6 +247,9 @@ export default function Template3ConfigPage() {
           commercialMessage: (c as any).commercialMessage ?? prev.commercialMessage,
           footer: (c as any).footer ?? prev.footer,
         }))
+        if ((c as ERPConfig).stickerConfig) {
+          setStickerConfig((c as ERPConfig).stickerConfig!)
+        }
 
         // Charger le connecteur d'abord
         try {
@@ -361,6 +411,7 @@ export default function Template3ConfigPage() {
         establishment: cfg.establishment,
         commercialMessage: cfg.commercialMessage,
         footer: cfg.footer,
+        stickerConfig: stickerConfig,
       }
       await (window as any).ipc.invoke('save-config', configToSave)
       showToast('Configuration enregistrée', 'success')
@@ -719,7 +770,7 @@ export default function Template3ConfigPage() {
   return (
     <Box>
       <Head>
-        <title>Configuration - FNE CONNECT</title>
+        <title>Configuration - e-FANEL</title>
       </Head>
       <Card
         elevation={0}
@@ -730,14 +781,15 @@ export default function Template3ConfigPage() {
       >
         <CardHeader
           title={
-            <Typography variant="h4" sx={{ fontWeight: 700, color: '#333333', fontSize: { xs: '1.25rem', sm: '1.75rem' }, }}>
-              Configurations ERP
-            </Typography>
+            <PageHeader title="Configurations" />
+          }
+          action={
+            <Box sx={{ mt: 1, mr: 2 }}>
+              <CompanyIdentity />
+            </Box>
           }
           subheader={
-            <Typography variant="body1" sx={{ color: '#666666', fontSize: { xs: '0.75rem', sm: '0.875rem' }, mt: 1 }}>
-              Paramètres de connexion à votre ERP
-            </Typography>
+            <PageHeader title="" subtitle="Paramètres de connexion à votre sytème de facturation" />
           }
           sx={{
             bgcolor: '#f3f6f9',
@@ -750,7 +802,9 @@ export default function Template3ConfigPage() {
           <Box sx={{ borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <Tabs
               value={activeTab}
-              onChange={(e, newValue) => setActiveTab(newValue)}
+              onChange={(e, newValue) => {
+                setActiveTab(newValue)
+              }}
               sx={{
                 flex: 1,
                 px: 3,
@@ -774,7 +828,7 @@ export default function Template3ConfigPage() {
               <Tab
                 icon={<CloudIcon sx={{ fontSize: 20, mb: 0.5 }} />}
                 iconPosition="start"
-                label="ERP"
+                label="Système de facturation"
               />
               <Tab
                 icon={<DatabaseIcon sx={{ fontSize: 20, mb: 0.5 }} />}
@@ -786,6 +840,11 @@ export default function Template3ConfigPage() {
                 iconPosition="start"
                 label="FNE"
               />
+              {/* <Tab
+                icon={<QrCodeIcon sx={{ fontSize: 20, mb: 0.5 }} />}
+                iconPosition="start"
+                label="Sticker"
+              /> */}
               <Tab
                 icon={<SecurityIcon sx={{ fontSize: 20, mb: 0.5 }} />}
                 iconPosition="start"
@@ -793,80 +852,88 @@ export default function Template3ConfigPage() {
               />
             </Tabs>
             {/* Action Buttons */}
-            <Box sx={{ display: 'flex', gap: 1.5, px: 3, alignItems: 'center' }}>
-              <Button
-                variant="outlined"
-                startIcon={<DownloadConfigIcon />}
-                onClick={handleSelectImportFile}
-                size="small"
-                sx={{
-                  textTransform: 'none',
-                  borderRadius: 1,
-                  borderColor: '#e5e7eb',
-                  color: '#333333',
-                  px: 2,
-                  py: 0.75,
-                  fontSize: '0.875rem',
-                  '&:hover': {
-                    borderColor: '#d1d5db',
-                    bgcolor: '#f5f5f5',
-                  },
-                }}
-              >
-                Importer
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<UploadIcon />}
-                onClick={handleExportConfig}
-                size="small"
-                sx={{
-                  textTransform: 'none',
-                  borderRadius: 1,
-                  borderColor: '#e5e7eb',
-                  color: '#333333',
-                  px: 2,
-                  py: 0.75,
-                  fontSize: '0.875rem',
-                  '&:hover': {
-                    borderColor: '#d1d5db',
-                    bgcolor: '#f5f5f5',
-                  },
-                }}
-              >
-                Exporter
-              </Button>
-              {activeTab === 3 && (
+            {!isLocked && (
+              <Box sx={{ display: 'flex', gap: 1.5, px: 3, alignItems: 'center' }}>
                 <Button
                   variant="outlined"
-                  startIcon={<RefreshIcon />}
-                  onClick={handleResetStore}
+                  startIcon={<DownloadConfigIcon />}
+                  onClick={handleSelectImportFile}
                   size="small"
-                  color="error"
                   sx={{
                     textTransform: 'none',
                     borderRadius: 1,
-                    borderColor: '#ef4444',
-                    color: '#ef4444',
+                    borderColor: '#e5e7eb',
+                    color: '#333333',
                     px: 2,
                     py: 0.75,
                     fontSize: '0.875rem',
                     '&:hover': {
-                      borderColor: '#dc2626',
-                      bgcolor: '#fee2e2',
+                      borderColor: '#d1d5db',
+                      bgcolor: '#f5f5f5',
                     },
                   }}
                 >
-                  Réinitialiser
+                  Importer
                 </Button>
-              )}
-            </Box>
+                <Button
+                  variant="outlined"
+                  startIcon={<UploadIcon />}
+                  onClick={handleExportConfig}
+                  size="small"
+                  sx={{
+                    textTransform: 'none',
+                    borderRadius: 1,
+                    borderColor: '#e5e7eb',
+                    color: '#333333',
+                    px: 2,
+                    py: 0.75,
+                    fontSize: '0.875rem',
+                    '&:hover': {
+                      borderColor: '#d1d5db',
+                      bgcolor: '#f5f5f5',
+                    },
+                  }}
+                >
+                  Exporter
+                </Button>
+                {activeTab === 3 && (
+                  <Button
+                    variant="outlined"
+                    startIcon={<RefreshIcon />}
+                    onClick={handleResetStore}
+                    size="small"
+                    color="error"
+                    sx={{
+                      textTransform: 'none',
+                      borderRadius: 1,
+                      borderColor: '#ef4444',
+                      color: '#ef4444',
+                      px: 2,
+                      py: 0.75,
+                      fontSize: '0.875rem',
+                      '&:hover': {
+                        borderColor: '#dc2626',
+                        bgcolor: '#fee2e2',
+                      },
+                    }}
+                  >
+                    Réinitialiser
+                  </Button>
+                )}
+              </Box>
+            )}
           </Box>
 
           {/* Tab Content */}
-          <Box sx={{ p: 3 }}>
-            {/* ERP Tab */}
-            {activeTab === 0 && (
+          <Box sx={{ p: 3, minHeight: 400 }}>
+            {isLocked ? (
+              <Box sx={{ py: 4 }}>
+                <ConfigLock onSuccess={() => setIsLocked(false)} />
+              </Box>
+            ) : (
+              <>
+                {/* ERP Tab */}
+                {activeTab === 0 && (
               <Box
                 sx={{
                   display: 'flex',
@@ -885,7 +952,7 @@ export default function Template3ConfigPage() {
                       fontSize: '0.875rem',
                     }}
                   >
-                    Paramètres ERP
+                    Paramètres
                   </Typography>
                   <Typography
                     variant="body2"
@@ -895,7 +962,7 @@ export default function Template3ConfigPage() {
                       mb: 2,
                     }}
                   >
-                    Sélectionnez votre ERP et sa version
+                    Sélectionnez votre système de facturation (ERP ou système proprietaire) et sa version
                   </Typography>
                 </Box>
 
@@ -907,7 +974,7 @@ export default function Template3ConfigPage() {
                   }}
                 >
                   <FormControl fullWidth size="small" disabled={!editMode}>
-                    <InputLabel>Type d'ERP</InputLabel>
+                    <InputLabel>Type de système</InputLabel>
                     <Select
                       value={erpConfig?.erpType || ''}
                       onChange={(e) => handleERPTypeChange(e.target.value as ERPType)}
@@ -923,7 +990,7 @@ export default function Template3ConfigPage() {
                         Array.from(new Set(availableConnectors.map((c: Connector) => c.erpType)))
                           .map((t) => (
                             <MenuItem key={t} value={t as ERPType}>
-                              {t === 'odoo' ? 'Odoo' : t === 'sage-100' ? 'Sage 100' : t === 'sap' ? 'SAP' : t}
+                              {t === 'odoo' ? 'Odoo' : t === 'sage-100' ? 'Sage 100' : t === 'sap' ? 'SAP' : t === 'sipef-sys' ? 'SIPEF SYS' : t}
                             </MenuItem>
                           ))
                       )}
@@ -1400,6 +1467,138 @@ export default function Template3ConfigPage() {
               </Box>
             )}
 
+            {/* Sticker Tab */}
+            {/* {activeTab === 3 && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  maxWidth: 1000,
+                }}
+              >
+                <Box>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{
+                      fontWeight: 600,
+                      color: '#333333',
+                      mb: 1.5,
+                      fontSize: '0.875rem',
+                    }}
+                  >
+                    Configuration du Sticker
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: '#666666',
+                      fontSize: '0.75rem',
+                      mb: 2,
+                    }}
+                  >
+                    Ajustez la position et la taille du QR Code sur le PDF. L'aperçu se met à jour automatiquement.
+                  </Typography>
+                </Box>
+
+                <Box sx={{ display: 'flex', gap: 4, flexDirection: { xs: 'column', md: 'row' } }}>
+                  <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <Box>
+                      <Typography variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
+                        Position X (Horizontale) : {stickerConfig.x}
+                      </Typography>
+                      <Box sx={{ px: 1 }}>
+                        <TextField
+                          type="number"
+                          size="small"
+                          fullWidth
+                          value={stickerConfig.x}
+                          onChange={(e) => setStickerConfig({ ...stickerConfig, x: Number(e.target.value) })}
+                          disabled={!editMode}
+                          InputProps={{ inputProps: { min: 0, max: 600 } }}
+                        />
+                      </Box>
+                    </Box>
+
+                    <Box>
+                      <Typography variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
+                        Position Y (Verticale) : {stickerConfig.y}
+                      </Typography>
+                      <Box sx={{ px: 1 }}>
+                        <TextField
+                          type="number"
+                          size="small"
+                          fullWidth
+                          value={stickerConfig.y}
+                          onChange={(e) => setStickerConfig({ ...stickerConfig, y: Number(e.target.value) })}
+                          disabled={!editMode}
+                          InputProps={{ inputProps: { min: 0, max: 850 } }}
+                        />
+                      </Box>
+                    </Box>
+
+                    <Box>
+                      <Typography variant="body2" gutterBottom sx={{ fontWeight: 500 }}>
+                        Taille (Scale) : {stickerConfig.scale}
+                      </Typography>
+                      <Box sx={{ px: 1 }}>
+                        <TextField
+                          type="number"
+                          size="small"
+                          fullWidth
+                          value={stickerConfig.scale}
+                          onChange={(e) => setStickerConfig({ ...stickerConfig, scale: Number(e.target.value) })}
+                          disabled={!editMode}
+                          InputProps={{ inputProps: { min: 0.1, max: 5, step: 0.1 } }}
+                        />
+                      </Box>
+                    </Box>
+
+                    <Box sx={{ mt: 2, p: 2, bgcolor: '#fff7ed', borderRadius: 1, border: '1px solid #ffedd5' }}>
+                      <Typography variant="caption" sx={{ color: '#9a3412', display: 'block', mb: 1 }}>
+                        <InfoIcon sx={{ fontSize: 14, verticalAlign: 'middle', mr: 0.5 }} />
+                        Note : Un PDF A4 fait environ 595 x 842 points. L'origine (0,0) est en bas à gauche.
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ flex: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: '#333333' }}>
+                      Aperçu du placement
+                    </Typography>
+                    <Box 
+                      sx={{ 
+                        width: '100%', 
+                        height: 600, 
+                        bgcolor: '#f1f5f9', 
+                        borderRadius: 1, 
+                        border: '1px solid #e2e8f0',
+                        overflow: 'hidden',
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      {previewLoading && (
+                        <Box sx={{ position: 'absolute', zIndex: 10, bgcolor: 'rgba(255,255,255,0.7)', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                          <CircularProgress size={40} />
+                        </Box>
+                      )}
+                      {stickerPreviewPath ? (
+                        <iframe 
+                          src={`${stickerPreviewPath}#toolbar=0&navpanes=0&scrollbar=0`} 
+                          style={{ width: '100%', height: '100%', border: 'none' }}
+                        />
+                      ) : (
+                        <Typography variant="body2" color="textSecondary">Génération de l'aperçu...</Typography>
+                      )}
+                    </Box>
+                  </Box>
+                </Box>
+              </Box>
+            )} */}
+
             {/* Sécurité Tab */}
             {activeTab === 3 && (
               <Box
@@ -1589,10 +1788,12 @@ export default function Template3ConfigPage() {
 
               </Box>
             )}
+              </>
+            )}
           </Box>
 
           {/* Actions globales (Enregistrer / Tester connexion / Éditer) - Visible sur tous les onglets sauf Sécurité */}
-          {activeTab !== 3 && (
+          {!isLocked && activeTab !== 3 && (
             <Box
               sx={{
                 borderTop: '1px solid #e5e7eb',
@@ -1629,38 +1830,6 @@ export default function Template3ConfigPage() {
               >
                 {saving ? 'Enregistrement...' : 'Enregistrer'}
                 </Button>
-                {/* {currentConnector?.erpType === 'sage-100' && (
-                  <Button
-                    variant="outlined"
-                    startIcon={<DatabaseIcon />}
-                    onClick={async () => {
-                      try {
-                        const res = await (window as any).ipc.invoke('inspect-sage-schema')
-                        if (res && res.ok) {
-                          setSchemaModal({ open: true, header: res.header, lines: res.lines, tables: res.tables || [], columns: res.columns || [] })
-                        } else {
-                          showToast(`Inspection échouée: ${res?.error || 'Erreur inconnue'}`, 'error')
-                        }
-                      } catch (e: any) {
-                        showToast(`Erreur: ${e?.message || 'inconnue'}`, 'error')
-                      }
-                    }}
-                    size="small"
-                    sx={{
-                      textTransform: 'none',
-                      borderRadius: 1,
-                      ml: 2,
-                      px: 2.5,
-                      py: 0.75,
-                      fontSize: '0.875rem',
-                      borderColor: '#1e3a5f',
-                      color: '#1e3a5f',
-                      '&:hover': { borderColor: '#1f2937', bgcolor: '#f3f4f6' },
-                    }}
-                  >
-                    Détecter schéma (Sage)
-                  </Button>
-                )} */}
                 <FormControlLabel
                   control={
                     <Switch
@@ -1707,7 +1876,7 @@ export default function Template3ConfigPage() {
       >
         <DialogTitle>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <UploadIcon sx={{ color: '#3b82f6', fontSize: 24 }} />
+            {/* <DownloadConfigIcon sx={{ color: '#3b82f6', fontSize: 24 }} /> */}
             <Typography variant="h6" sx={{ fontWeight: 600, color: '#333333' }}>
               Importer la configuration
             </Typography>
@@ -1719,7 +1888,7 @@ export default function Template3ConfigPage() {
           </DialogContentText>
           <TextField
             fullWidth
-            label="Clé de chiffrement (optionnel)"
+            label="Clé de chiffrement"
             type="password"
             value={importEncryptionKey}
             onChange={(e) => setImportEncryptionKey(e.target.value)}
@@ -1775,7 +1944,7 @@ export default function Template3ConfigPage() {
             onClick={handleImportConfig}
             variant="contained"
             disabled={!importFilePath || !importEncryptionKey || importEncryptionKey.trim() === '' || importing}
-            startIcon={importing ? <CircularProgress size={20} color="inherit" /> : <UploadIcon />}
+            startIcon={importing ? <CircularProgress size={20} color="inherit" /> : <DownloadConfigIcon />}
             sx={{
               textTransform: 'none',
               bgcolor: '#3b82f6',
@@ -1794,10 +1963,29 @@ export default function Template3ConfigPage() {
         </DialogActions>
         </Dialog>
         <Dialog open={schemaModal.open} onClose={() => setSchemaModal({ open: false })} maxWidth="md" fullWidth>
-          <DialogTitle>Schéma SQL détecté (Sage)</DialogTitle>
+          <DialogTitle>Schéma SQL détecté</DialogTitle>
           <DialogContent>
             <Typography variant="body2" sx={{ mb: 1 }}>Table entête probable: {schemaModal.header || '-'}</Typography>
             <Typography variant="body2" sx={{ mb: 2 }}>Table lignes probable: {schemaModal.lines || '-'}</Typography>
+            <Typography variant="body2" sx={{ mb: 1 }}>Champs de liaison possibles (entête → lignes):</Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+              {(schemaModal.relationCandidates || []).slice(0, 30).map((t) => (
+                <Chip key={t} label={t} size="small" />
+              ))}
+              {(schemaModal.relationCandidates || []).length === 0 && <Chip label="Aucun trouvé" size="small" />}
+            </Box>
+            <Typography variant="body2" sx={{ mb: 1 }}>Champs entête:</Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+              {(schemaModal.headerColumns || []).slice(0, 80).map((c) => (
+                <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" />
+              ))}
+            </Box>
+            <Typography variant="body2" sx={{ mb: 1 }}>Champs lignes:</Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+              {(schemaModal.lineColumns || []).slice(0, 80).map((c) => (
+                <Chip key={c.name} label={`${c.name} (${c.dataType})`} size="small" />
+              ))}
+            </Box>
             <Typography variant="body2" sx={{ mb: 1 }}>Tables candidates:</Typography>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
               {(schemaModal.tables || []).slice(0, 50).map((t) => (
@@ -2020,7 +2208,7 @@ export default function Template3ConfigPage() {
         </DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: '#666666', fontSize: '0.875rem' }}>
-            Êtes-vous sûr de vouloir enregistrer ces paramètres Odoo ?
+            Êtes-vous sûr de vouloir enregistrer ces paramètres ?
           </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

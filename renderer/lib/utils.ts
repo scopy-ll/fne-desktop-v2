@@ -28,7 +28,7 @@ export async function checkERPConfigCompleteness(cfg: any): Promise<{ complete: 
       let connector: Connector | null = null
       try {
         const connectorsRes = await (window as any).ipc.invoke('get-available-connectors')
-        const connectors = connectorsRes?.ok ? connectorsRes.connectors || [] : []
+        const connectors = connectorsRes?.ok ? connectorsRes.data || [] : []
         connector = (connectors.find((c: any) => c.connectorId === cfg.connectorId) || null) as Connector | null
       } catch {
         connector = null
